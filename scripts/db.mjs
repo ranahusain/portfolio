@@ -1,17 +1,24 @@
 // npm run db -- <command> <test or live>
 //   migrate       runs the files in db/migrations that this database hasn't had yet
 //   app-password  gives the app role a new password and saves it in apps/api/.dev.vars.<name>
+//   load          puts a content file in the database: npm run db -- load test <file>
 //   check         tries what must work, and what must be refused. Leaves nothing behind
 // Keys come from db/.env.<name> and apps/api/.dev.vars.<name>. They are never shown.
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 import { Client } from '@neondatabase/serverless';
 import { AwsClient } from 'aws4fetch';
+import { load } from './content.mjs';
 
-const [command, name] = process.argv.slice(2);
-if (!['migrate', 'app-password', 'check'].includes(command) || !['test', 'live'].includes(name)) {
-  console.error('Use: npm run db -- <migrate, app-password or check> <test or live>');
+const [command, name, contentFile] = process.argv.slice(2);
+if (
+  !['migrate', 'app-password', 'load', 'check'].includes(command) ||
+  !['test', 'live'].includes(name)
+) {
+  console.error('Use: npm run db -- <migrate, app-password, load or check> <test or live>');
   process.exit(1);
 }
 const root = new URL('../', import.meta.url);
@@ -170,6 +177,11 @@ if (command === 'check') {
   ]);
   if (wrong) process.exitCode = 1;
 } else {
-  const work = command === 'migrate' ? migrate : appPassword;
+  if (command === 'load' && !contentFile) throw new Error('Name the content file');
+  const work = {
+    migrate,
+    'app-password': appPassword,
+    load: async (db) => load(db, (await import(pathToFileURL(resolve(contentFile)))).default),
+  }[command];
   await connected(need(owner, 'DATABASE_OWNER_URL', ownerFile), work);
 }
