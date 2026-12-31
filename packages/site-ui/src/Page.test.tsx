@@ -13,7 +13,13 @@ const draw = (path: string, s = site()) => renderToStaticMarkup(<Page site={s} p
 const headings = (html: string) => html.match(/<h1/g)?.length;
 
 test('every page has one main heading, and every picture a description', () => {
-  for (const path of ['/']) {
+  for (const path of [
+    '/',
+    '/projects',
+    '/projects/seed-library',
+    '/gallery',
+    '/gallery/seed-day',
+  ]) {
     const html = draw(path);
     expect(headings(html), path).toBe(1);
     for (const img of html.match(/<img[^>]*>/g) ?? []) expect(img).toMatch(/alt="[^"]+"/);
@@ -23,6 +29,7 @@ test('every page has one main heading, and every picture a description', () => {
 test('an unknown address shows the page for it', () => {
   expect(draw('/nothing')).toContain('Nothing grows here');
   expect(draw('/projects/nothing')).toContain('Nothing grows here');
+  expect(draw('/projects/')).toContain('All projects');
 });
 
 test('the timeline takes 5, 11 and 40 milestones', () => {

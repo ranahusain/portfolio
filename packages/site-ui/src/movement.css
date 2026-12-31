@@ -1,0 +1,98 @@
+/* Movement. Without these rules, or when a visitor asks for less motion, everything is simply there. */
+
+/* The moving stack lies over the picture. */
+.stack {
+  container: stack / inline-size;
+}
+.stack canvas {
+  display: none;
+}
+.skills-main[data-moving] img {
+  visibility: hidden;
+}
+.skills-main[data-moving] canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mask-image: linear-gradient(to left, transparent, #000 13%);
+}
+.skills-main[data-moving] .layers li {
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.skills-main[data-moving] .layers li[data-shown] {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The words hold still while the picture passes, and the picture rises into its place. */
+  @media (width >= 1024px) {
+    [data-move~="hold"] .project-text {
+      position: sticky;
+      top: 110px;
+    }
+  }
+  @supports (animation-timeline: view()) {
+    @media (width >= 1024px) {
+      [data-move~="hold"] .shots {
+        animation: rise linear both;
+        animation-timeline: view();
+        animation-range: entry 0% cover 45%;
+      }
+    }
+    /* The two stems draw themselves with the scroll. */
+    [data-move~="stems"] :is(.how-line, .timeline) {
+      view-timeline: --stem block;
+    }
+    [data-move~="stems"] .stem {
+      animation: draw linear both;
+      animation-timeline: --stem;
+      animation-range: entry 60% cover 55%;
+    }
+  }
+  [data-move~="hover"] .button {
+    transition:
+      background-color 0.2s,
+      color 0.2s,
+      border-radius 0.3s;
+  }
+  [data-move~="hover"] .place-box .photo,
+  [data-move~="hover"] .cover .photo {
+    transition: scale 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  @media (hover: hover) {
+    [data-move~="hover"] :is(.place-box, .cover):hover .photo {
+      scale: 1.03;
+    }
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(60px);
+  }
+}
+@keyframes draw {
+  from {
+    clip-path: inset(-10px 100% -10px 0);
+  }
+  to {
+    clip-path: inset(-10px 0 -10px 0);
+  }
+}
+
+::view-transition-group(photo) {
+  animation-duration: 0.38s;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+::view-transition-old(photo),
+::view-transition-new(photo) {
+  height: 100%;
+  object-fit: cover;
+  overflow: clip;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.25s;
+}

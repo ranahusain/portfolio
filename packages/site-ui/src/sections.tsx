@@ -2,6 +2,7 @@ import type { Site, SiteSection } from '@portfolio/content';
 import { useState } from 'react';
 import { ContactForm } from './ContactForm.tsx';
 import { Collage } from './Gallery.tsx';
+import { Albums, AllProjects } from './Lists.tsx';
 import { Project, ProjectPair } from './Project.tsx';
 import { Anchor, Button, Photo, TextLink } from './parts.tsx';
 import { Section } from './Section.tsx';
@@ -225,7 +226,7 @@ export function AnySection({ s, site }: { s: SiteSection; site: Site }) {
     case 'project-pair':
       return <ProjectPair s={s} />;
     case 'skills':
-      return <Skills s={s} />;
+      return <Skills s={s} movement={site.movement} />;
     case 'experience':
       return <Experience s={s} />;
     case 'timeline':
@@ -236,6 +237,10 @@ export function AnySection({ s, site }: { s: SiteSection; site: Site }) {
       return <Gallery s={s} />;
     case 'contact':
       return <Contact s={s} email={site.email} />;
+    case 'all-projects':
+      return <AllProjects s={s} projects={site.projects} />;
+    case 'albums':
+      return <Albums s={s} albums={site.albums} />;
     default:
       return null;
   }
