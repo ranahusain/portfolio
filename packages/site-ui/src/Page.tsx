@@ -2,17 +2,9 @@ import type { Site } from '@portfolio/content';
 import { type ReactNode, useEffect } from 'react';
 import { Frame } from './Frame.tsx';
 import { Button } from './parts.tsx';
+import { AnySection } from './sections.tsx';
 
 const tidy = (path: string) => (path.length > 1 ? path.replace(/\/+$/, '') : path);
-
-/** Stands in for the sections until they are built. */
-function Empty({ title }: { title: string }) {
-  return (
-    <section className="note note-page">
-      <h1 className="t-display">{title}</h1>
-    </section>
-  );
-}
 
 function NotFound({ site }: { site: Site }) {
   const { heading, text, button } = site.notFound;
@@ -46,8 +38,9 @@ export function find(site: Site, address: string): Found {
   const path = tidy(address);
   const page = site.pages.find((p) => p.path === path);
   if (page) {
-    const { title, description } = page;
-    return { title, description, content: <Empty title={title} /> };
+    const { title, description, sections } = page;
+    const content = sections.map((s) => <AnySection key={s.key} s={s} site={site} />);
+    return { title, description, content };
   }
   const { heading, text } = site.notFound;
   return { title: heading, description: text, content: <NotFound site={site} /> };

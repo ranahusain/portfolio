@@ -1,0 +1,242 @@
+import type { Site, SiteSection } from '@portfolio/content';
+import { useState } from 'react';
+import { ContactForm } from './ContactForm.tsx';
+import { Collage } from './Gallery.tsx';
+import { Project, ProjectPair } from './Project.tsx';
+import { Anchor, Button, Photo, TextLink } from './parts.tsx';
+import { Section } from './Section.tsx';
+import { Skills } from './Skills.tsx';
+import { Timeline } from './Timeline.tsx';
+
+type Of<T extends SiteSection['type']> = Extract<SiteSection, { type: T }>;
+
+function Hero({ s }: { s: Of<'hero'> }) {
+  return (
+    <Section look={s} name={`hero hero-${s.layout}`}>
+      <div className="hero-text">
+        <h1 className="t-display">{s.headline}</h1>
+        {s.intro && <p className="t-lead soft hero-intro">{s.intro}</p>}
+        {s.availability && (
+          <p className="t-label hero-open">
+            <span className="leaf" />
+            {s.availability}
+          </p>
+        )}
+        {s.buttons.length > 0 && (
+          <div className="buttons">
+            {s.buttons.map((b) => (
+              <Button key={b.text} go={b} />
+            ))}
+          </div>
+        )}
+      </div>
+      {s.photo && (
+        <Photo
+          picture={s.photo}
+          first
+          className={`portrait corners-${s.corners}`}
+          sizes="(width < 640px) 100vw, 440px"
+        />
+      )}
+    </Section>
+  );
+}
+
+function About({ s }: { s: Of<'about'> }) {
+  return (
+    <Section look={s} name="about">
+      <h2 className="t-h1">{s.heading}</h2>
+      <div className="about-text">
+        {s.lead && <p className="t-lead">{s.lead}</p>}
+        {s.paragraphs.map((p) => (
+          <p key={p} className="soft">
+            {p}
+          </p>
+        ))}
+        {s.facts.length > 0 && (
+          <dl className="about-facts">
+            {s.facts.map((f) => (
+              <div key={f.name}>
+                <dt className="t-small soft">{f.name}</dt>
+                <dd className="t-label">{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+/** One soft wave between two leaves, drawn once for each pair. */
+const wave = 'M0 8.3C160 -17.7 260 34.3 420 8.3S680 34.3 840 8.3S1100 34.3 1280 8.3';
+
+function HowIWork({ s }: { s: Of<'how-i-work'> }) {
+  return (
+    <Section look={s} name="how">
+      <h2 className="t-h2">{s.heading}</h2>
+      <div className="how-line">
+        <svg className="stem" viewBox="0 0 1280 16" preserveAspectRatio="none" aria-hidden="true">
+          <path d={wave} />
+        </svg>
+        <ol className="how-steps" style={{ '--count': s.steps.length }}>
+          {s.steps.map((step) => (
+            <li key={step.title}>
+              <span className="leaf" data-tone={step.leaf} />
+              <div>
+                <h3 className="t-h3">{step.title}</h3>
+                <p className="soft">{step.text}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </Section>
+  );
+}
+
+function ProjectsHeading({ s }: { s: Of<'projects-heading'> }) {
+  return (
+    <Section look={s} name="projects-heading">
+      <h2 className="t-h1">{s.heading}</h2>
+      {s.intro && <p className="soft">{s.intro}</p>}
+    </Section>
+  );
+}
+
+function Experience({ s }: { s: Of<'experience'> }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? s.roles : s.roles.slice(0, s.showFirst);
+  return (
+    <Section look={s} name="experience">
+      <h2 className="t-h1">{s.heading}</h2>
+      <ol className="roles">
+        {shown.map((r) => (
+          <li key={`${r.title} ${r.where}`}>
+            <div className="role-name">
+              <h3 className="t-h3">{r.title}</h3>
+              <p className="accent">{r.where}</p>
+            </div>
+            <p className="soft role-dates">{r.dates}</p>
+            <p className="soft role-text">{r.description}</p>
+          </li>
+        ))}
+      </ol>
+      {shown.length < s.roles.length && (
+        <button type="button" className="button button-second" onClick={() => setAll(true)}>
+          Show all roles
+        </button>
+      )}
+    </Section>
+  );
+}
+
+function Recognition({ s }: { s: Of<'recognition'> }) {
+  return (
+    <Section look={s} name="recognition">
+      {s.highlight && (
+        <div
+          className="honour"
+          data-tone={s.highlight.background}
+          data-dark={['forest', 'moss'].includes(s.highlight.background) || undefined}
+        >
+          <h3 className="t-display">{s.highlight.title}</h3>
+          {s.highlight.text && <p>{s.highlight.text}</p>}
+        </div>
+      )}
+      <div className="honours">
+        <h2 className="t-h2">{s.heading}</h2>
+        <dl>
+          {s.groups.map((g) => (
+            <div key={g.name}>
+              <dt className="t-h3">{g.name}</dt>
+              {g.awards.map((a) => (
+                <dd key={a.text} className="soft">
+                  {a.href ? (
+                    <Anchor href={a.href} className="text-link">
+                      {a.text}
+                    </Anchor>
+                  ) : (
+                    a.text
+                  )}
+                </dd>
+              ))}
+            </div>
+          ))}
+        </dl>
+      </div>
+    </Section>
+  );
+}
+
+function Gallery({ s }: { s: Of<'gallery'> }) {
+  return (
+    <Section look={s} name="beyond">
+      <div className="beyond-top">
+        <h2 className="t-h1">{s.heading}</h2>
+        {s.intro && <p className="soft">{s.intro}</p>}
+      </div>
+      <Collage slots={s.photos} />
+    </Section>
+  );
+}
+
+function Contact({ s, email }: { s: Of<'contact'>; email: string | null }) {
+  const place = s.place && `I work from ${s.place}.`;
+  return (
+    <Section look={s} name="contact">
+      <div className="contact-details">
+        <h2 className="t-h1">{s.heading}</h2>
+        <p className="soft">{[s.intro, place, s.overlap].filter(Boolean).join(' ')}</p>
+        <ul>
+          {s.links.map((l) => (
+            <li key={l.name}>
+              <TextLink
+                href={l.href}
+                text={l.to === 'email' ? l.href.replace('mailto:', '') : l.name}
+              />
+            </li>
+          ))}
+        </ul>
+        {s.files.map((f) => (
+          <Button
+            key={f.name}
+            go={{ text: `Download ${f.name.toLowerCase()}`, ...f, look: 'main' }}
+          />
+        ))}
+      </div>
+      {s.form && <ContactForm form={s.form} email={email} />}
+    </Section>
+  );
+}
+
+export function AnySection({ s, site }: { s: SiteSection; site: Site }) {
+  switch (s.type) {
+    case 'hero':
+      return <Hero s={s} />;
+    case 'about':
+      return <About s={s} />;
+    case 'how-i-work':
+      return <HowIWork s={s} />;
+    case 'projects-heading':
+      return <ProjectsHeading s={s} />;
+    case 'project':
+      return <Project s={s} />;
+    case 'project-pair':
+      return <ProjectPair s={s} />;
+    case 'skills':
+      return <Skills s={s} />;
+    case 'experience':
+      return <Experience s={s} />;
+    case 'timeline':
+      return <Timeline s={s} />;
+    case 'recognition':
+      return <Recognition s={s} />;
+    case 'gallery':
+      return <Gallery s={s} />;
+    case 'contact':
+      return <Contact s={s} email={site.email} />;
+    default:
+      return null;
+  }
+}

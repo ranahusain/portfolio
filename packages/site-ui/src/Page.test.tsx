@@ -25,6 +25,21 @@ test('an unknown address shows the page for it', () => {
   expect(draw('/projects/nothing')).toContain('Nothing grows here');
 });
 
+test('the timeline takes 5, 11 and 40 milestones', () => {
+  for (const milestones of [5, 11, 40]) {
+    const html = draw('/', site({ milestones }));
+    expect(html.match(/Milestone \d+</g)).toHaveLength(milestones);
+    expect(html.includes('scrolls sideways')).toBe(milestones > 11);
+  }
+});
+
+test('no photos and long names still make a page', () => {
+  const html = draw('/', site({ pictures: false, long: true }));
+  expect(html).not.toContain('/photos/');
+  expect(html).toContain('Nachbarschaftsbüchereien');
+  expect(html).not.toMatch(/undefined|null|\[object/);
+});
+
 test('"Back soon" hides everything else', () => {
   const html = draw('/projects', site({}, { status: 'back-soon' }));
   expect(html).toContain('Back soon');

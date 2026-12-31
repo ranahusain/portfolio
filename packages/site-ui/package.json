@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens.css",
-    "./site.css": "./src/site.css"
+    "./site.css": "./src/site.css",
+    "./sections.css": "./src/sections.css"
   }
 }
