@@ -1,7 +1,16 @@
 import { buildSite, type Row, type Site } from '@portfolio/content';
-import { AnySection, BackSoon, Footer, Frame, find, Header } from '@portfolio/site-ui';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnySection, BackSoon, Footer, FormLook, Frame, find, Header } from '@portfolio/site-ui';
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
+import { isDark, mix, onForest, onPollen } from '../store/contrast.ts';
 import { useStore } from '../store/store.ts';
 import type { Item, Media } from '../store/types.ts';
 import css from './site.css?inline';
@@ -35,12 +44,34 @@ const shadows = {
 };
 const sizes = { smaller: '94%', normal: '100%', larger: '108%' };
 
+const fonts = {
+  'hedvig-instrument': null,
+  'fraunces-figtree': ['Fraunces Variable', 'Figtree Variable'],
+  'newsreader-public': ['Newsreader Variable', 'Public Sans Variable'],
+};
+
 /** The chosen theme, as the website would read it. */
 export function themeCss(theme: Item<'theme'>['data'] | undefined): string {
   if (!theme) return '';
   const lines = Object.entries(theme.colours).map(
     ([name, code]) => `--color-${tones[name as keyof typeof tones]}:${code}`,
   );
+  const { colours } = theme;
+  const pair = fonts[theme.fonts];
+  if (pair)
+    lines.push(`--font-heading:"${pair[0]}",Georgia,serif`, `--font-text:"${pair[1]}",sans-serif`);
+  // A dark theme turns the light and dark sections around, so their text and lines turn too.
+  if (isDark(colours)) {
+    const text = onForest(colours);
+    lines.push(
+      `--color-on-dark:${text}`,
+      `--color-on-dark-soft:${mix(text, colours.forest, 0.18)}`,
+      `--color-line-dark:${mix(text, colours.forest, 0.65)}`,
+      `--color-line-soft:${mix(colours.paper, colours.ink, 0.25)}`,
+      `--color-white:${mix(colours.paper, colours.ink, 0.1)}`,
+    );
+  }
+  const highlight = onPollen(colours);
   const shape = corners[theme.corners];
   const s = strength[theme.cornerStrength];
   const leaf = { button: [24, 6], field: [16, 6], card: [40, 8] };
@@ -54,7 +85,11 @@ export function themeCss(theme: Item<'theme'>['data'] | undefined): string {
   const space = { tighter: 0.7, normal: 1, wider: 1.3 }[theme.space];
   const spacing =
     space === 1 ? '' : `.section{padding-block:calc(${space} * clamp(56px, 7.5vw, 110px))}`;
-  return `:root{${lines.join(';')}}html{font-size:${sizes[theme.size]}}${spacing}`;
+  const pollen =
+    highlight === colours.ink
+      ? ''
+      : `[data-tone="pollen"]{--color-ink:${highlight};--soft:${highlight};--accent:${highlight};color:${highlight}}`;
+  return `:root{${lines.join(';')}}html{font-size:${sizes[theme.size]}}${spacing}${pollen}`;
 }
 
 const built = new WeakMap<Item[], { media: Media[]; resume: boolean; site: Site }>();
@@ -85,6 +120,8 @@ export type Shown = {
   /** Text of the announcement bar. */
   bar?: string;
   items?: Item[];
+  /** The contact form in one of its states. */
+  form?: ComponentProps<typeof FormLook>['value'];
   /** The text or section to point at. */
   look?: string | undefined;
 };
@@ -270,7 +307,9 @@ export function SiteFrame({
         createPortal(
           <>
             <style>{theme + style}</style>
-            {children ?? <Content site={site} shown={shown} />}
+            <FormLook value={shown.form ?? null}>
+              {children ?? <Content site={site} shown={shown} />}
+            </FormLook>
           </>,
           body,
         )}

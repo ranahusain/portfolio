@@ -1,5 +1,13 @@
 import type { SiteSection } from '@portfolio/content';
-import { type ChangeEvent, type FocusEvent, type SubmitEvent, useId, useState } from 'react';
+import {
+  type ChangeEvent,
+  createContext,
+  type FocusEvent,
+  type SubmitEvent,
+  useContext,
+  useId,
+  useState,
+} from 'react';
 
 type Form = NonNullable<Extract<SiteSection, { type: 'contact' }>['form']>;
 type Field = Form['fields'][number];
@@ -25,10 +33,19 @@ function problem(field: Field, value: string) {
   return '';
 }
 
+/** Shows the form in one state. Only the admin uses this, for its preview. */
+export const FormLook = createContext<'mistakes' | 'sending' | 'sent' | 'failed' | null>(null);
+
 export function ContactForm({ form, email }: { form: Form; email: string | null }) {
   const id = useId();
-  const [wrong, setWrong] = useState<Record<string, string>>({});
-  const [state, setState] = useState<'writing' | 'sending' | 'sent' | 'failed'>('writing');
+  const look = useContext(FormLook);
+  const [found, setWrong] = useState<Record<string, string>>({});
+  const [now, setState] = useState<'writing' | 'sending' | 'sent' | 'failed'>('writing');
+  const state = look && look !== 'mistakes' ? look : now;
+  const wrong =
+    look === 'mistakes'
+      ? Object.fromEntries(form.fields.map((f) => [f.name, problem(f, '')]))
+      : found;
 
   const check = (field: Field, value: string) =>
     setWrong((old) => ({ ...old, [field.name]: problem(field, value) }));

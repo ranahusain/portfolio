@@ -461,7 +461,7 @@ export function LinkField({
 
 /* Photos ------------------------------------------------------------------ */
 
-const smallOf = (m: Media) => m.sizes[0]?.path ?? m.path;
+export const smallOf = (m: Media) => m.sizes[0]?.path ?? m.path;
 export function Pic({ media, height }: { media: Media; height: number }) {
   const isPicture = media.type !== 'file';
   return (
@@ -494,6 +494,7 @@ export function UploadButton({
   icon = Upload,
   camera = false,
   accept,
+  types = 'image/*',
   onFiles,
 }: {
   look?: 'main' | 'second';
@@ -501,7 +502,10 @@ export function UploadButton({
   wide?: boolean;
   icon?: typeof Upload;
   camera?: boolean;
+  /** Only one file, of this type. */
   accept?: string;
+  /** Several files, of these types. */
+  types?: string;
   onFiles: (files: File[]) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -515,7 +519,7 @@ export function UploadButton({
         type="file"
         hidden
         multiple={!accept}
-        accept={accept ?? 'image/*'}
+        accept={accept ?? types}
         {...(camera && { capture: 'environment' as const })}
         onChange={(e) => {
           onFiles([...(e.target.files ?? [])]);
@@ -831,6 +835,7 @@ export function SmallList<T extends object>({
   title,
   sub,
   before,
+  after,
   most = 200,
   children,
 }: {
@@ -842,6 +847,7 @@ export function SmallList<T extends object>({
   title: (one: T) => string;
   sub?: (one: T) => ReactNode;
   before?: (one: T) => ReactNode;
+  after?: (one: T, path: string) => ReactNode;
   most?: number;
   children: (one: T, path: string) => ReactNode;
 }) {
@@ -871,6 +877,7 @@ export function SmallList<T extends object>({
               hidden={'hidden' in one && Boolean(one.hidden)}
               onOpen={() => setOpen(open === i ? null : i)}
             >
+              {after?.(one, `${path}.${i}`)}
               <IconButton
                 icon={Trash2}
                 name={`Remove ${title(one) || noun}`}

@@ -1,0 +1,120 @@
+import { Button, Icon, IconButton, Notice, Progress, Thumb } from '@portfolio/admin-ui';
+import { CircleCheck, FileText, Image, X } from 'lucide-react';
+import { useSyncExternalStore } from 'react';
+import type { Media } from '../store/types.ts';
+import { smallOf } from './fields.tsx';
+import { readFiles } from './upload.ts';
+
+export type Job = {
+  id: number;
+  file: File;
+  state: 'waiting' | 'working' | 'done' | 'failed';
+  problem?: string;
+  media?: Media;
+};
+
+/* The list lives outside the screens, so you can leave the page while files are read. */
+let jobs: Job[] = [];
+let next = 0;
+let busy = false;
+const listeners = new Set<() => void>();
+const set = (now: Job[]) => {
+  jobs = now;
+  for (const l of listeners) l();
+};
+const change = (id: number, more: Partial<Job>) =>
+  set(jobs.map((j) => (j.id === id ? { ...j, ...more } : j)));
+
+async function work() {
+  if (busy) return;
+  busy = true;
+  for (let job = waiting(); job; job = waiting()) {
+    const { id, file } = job;
+    change(id, { state: 'working' });
+    const { made, problems } = await readFiles([file]);
+    const [media] = made;
+    change(id, media ? { state: 'done', media } : { state: 'failed', problem: problems[0] ?? '' });
+  }
+  busy = false;
+}
+const waiting = () => jobs.find((j) => j.state === 'waiting');
+
+export const uploads = {
+  add(files: File[]) {
+    const more = files.map((file): Job => ({ id: next++, file, state: 'waiting' }));
+    set([...jobs, ...more]);
+    work();
+  },
+  again(id: number) {
+    change(id, { state: 'waiting' });
+    work();
+  },
+  drop: (id: number) => set(jobs.filter((j) => j.id !== id)),
+  clear: () => set(jobs.filter((j) => j.state === 'working')),
+};
+export const useUploads = () =>
+  useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => jobs,
+  );
+
+const words = { waiting: 'Waiting', working: 'Making it smaller', done: 'Done', failed: 'Failed' };
+const done = { waiting: 0, working: 55, done: 100, failed: 100 };
+
+export function UploadRow({ job }: { job: Job }) {
+  const { media, file, state } = job;
+  const pdf = file.type === 'application/pdf';
+  return (
+    <div className="flex min-h-14 items-center gap-3">
+      <Thumb
+        src={media && media.type !== 'file' ? smallOf(media) : undefined}
+        icon={pdf ? FileText : Image}
+      />
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="font-medium break-all">{file.name}</span>
+          <span className="small flex-none">{words[state]}</span>
+        </div>
+        {state === 'failed' ? (
+          <span className="small text-[#8f2f1e]">{job.problem}</span>
+        ) : (
+          <Progress done={done[state]} name={file.name} />
+        )}
+      </div>
+      {state === 'done' && <Icon of={CircleCheck} size={22} />}
+      {state === 'failed' && <Button onClick={() => uploads.again(job.id)}>Try again</Button>}
+      {(state === 'waiting' || state === 'failed') && (
+        <IconButton icon={X} name={`Leave out ${file.name}`} onClick={() => uploads.drop(job.id)} />
+      )}
+    </div>
+  );
+}
+
+export function UploadList({ jobs }: { jobs: Job[] }) {
+  const ready = jobs.filter((j) => j.state === 'done').length;
+  return (
+    <>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="font-medium" role="status">
+          {ready} of {jobs.length} done
+        </span>
+        <span className="small">You can leave this page</span>
+      </div>
+      <div>
+        {jobs.map((j) => (
+          <UploadRow key={j.id} job={j} />
+        ))}
+      </div>
+    </>
+  );
+}
+
+export const photoNotes = (
+  <>
+    <Notice>Location details are removed from photos when you upload them.</Notice>
+    <Notice>Ask people before you publish photos of them.</Notice>
+  </>
+);

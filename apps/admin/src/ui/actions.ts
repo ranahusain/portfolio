@@ -2,7 +2,7 @@ import { useToast } from '@portfolio/admin-ui';
 import type { Kind } from '@portfolio/content';
 import { CircleCheck, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router';
-import { nameFor, pathOf, titleOf, whatOf } from '../store/names.ts';
+import { count, nameFor, pathOf, titleOf, whatOf } from '../store/names.ts';
 import {
   add,
   type Change,
@@ -57,7 +57,12 @@ export function useActions() {
     remove(items: Item[], then?: string) {
       const { draft } = getState();
       const [first] = items;
-      const name = items.length === 1 ? `“${titleOf(first, draft)}”` : `${items.length} items`;
+      const photos =
+        first?.kind === 'album' ? draft.filter((i) => i.parent_id === first.id).length : 0;
+      const name =
+        items.length === 1
+          ? `“${titleOf(first, draft)}”${photos ? ` and its ${count(photos, 'photo')}` : ''}`
+          : `${items.length} items`;
       remove(
         items.map((i) => i.id),
         nameFor(draft),

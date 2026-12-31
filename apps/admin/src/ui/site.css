@@ -1,6 +1,11 @@
 /* What the website looks like, for the pages drawn inside a preview. */
 @import "@fontsource/hedvig-letters-serif/400.css";
 @import "@fontsource-variable/instrument-sans/index.css";
+/* The other font pairs of the Theme screen. */
+@import "@fontsource-variable/fraunces/index.css";
+@import "@fontsource-variable/figtree/index.css";
+@import "@fontsource-variable/newsreader/index.css";
+@import "@fontsource-variable/public-sans/index.css";
 @import "tailwindcss";
 @import "@portfolio/site-ui/tokens.css";
 @import "@portfolio/site-ui/site.css" layer(components);

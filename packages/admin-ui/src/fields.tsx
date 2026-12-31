@@ -11,6 +11,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import {
+  type CSSProperties,
   type HTMLInputTypeAttribute,
   type KeyboardEvent,
   type ReactNode,
@@ -329,6 +330,47 @@ export function Radios<T extends string>({
         ))}
       </div>
     </Group>
+  );
+}
+
+/** A value you drag. The words beside the label say what it means. */
+export function SliderField({
+  label,
+  value,
+  min = 0,
+  max,
+  words,
+  disabled = false,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min?: number;
+  max: number;
+  words: string;
+  disabled?: boolean;
+  onChange: (value: number) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor={id}>
+        {label}
+        <span>{words}</span>
+      </label>
+      <input
+        id={id}
+        type="range"
+        className="slider"
+        min={min}
+        max={max}
+        value={value}
+        disabled={disabled}
+        aria-valuetext={words}
+        style={{ '--part': `${((value - min) / (max - min)) * 100}%` } as CSSProperties}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+    </div>
   );
 }
 

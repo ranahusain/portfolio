@@ -4,17 +4,24 @@ import { useEffect } from 'react';
 import { createBrowserRouter, Outlet, RouterProvider } from 'react-router';
 import { AboutScreen } from './screens/About.tsx';
 import { CaseStudy } from './screens/CaseStudy.tsx';
+import { ContactScreen } from './screens/Contact.tsx';
 import { ContentMenu, Dashboard, MoreMenu } from './screens/Dashboard.tsx';
 import { Experience } from './screens/Experience.tsx';
+import { Gallery } from './screens/Gallery.tsx';
 import { HeaderFooter } from './screens/HeaderFooter.tsx';
 import { HeroScreen } from './screens/Hero.tsx';
+import { MediaScreen } from './screens/Media.tsx';
+import { Messages } from './screens/Messages.tsx';
+import { MovementScreen } from './screens/Movement.tsx';
 import { Pages } from './screens/Pages.tsx';
 import { NewProject, ProjectScreen } from './screens/Project.tsx';
 import { Projects } from './screens/Projects.tsx';
 import { Ready } from './screens/Ready.tsx';
 import { Recognition } from './screens/Recognition.tsx';
+import { ResumeScreen } from './screens/Resume.tsx';
 import { Sections } from './screens/Sections.tsx';
 import { Skills } from './screens/Skills.tsx';
+import { ThemeScreen } from './screens/Theme.tsx';
 import { Timeline } from './screens/Timeline.tsx';
 import { start } from './store/store.ts';
 import { Shell } from './ui/Layout.tsx';
@@ -56,6 +63,13 @@ const router = createBrowserRouter(
             { path: 'experience/:id?', element: <Experience /> },
             { path: 'timeline/:id?', element: <Timeline /> },
             { path: 'recognition/:id?', element: <Recognition /> },
+            { path: 'gallery/:album?/:photo?', element: <Gallery /> },
+            { path: 'contact', element: <ContactScreen /> },
+            { path: 'media', element: <MediaScreen /> },
+            { path: 'resume', element: <ResumeScreen /> },
+            { path: 'theme', element: <ThemeScreen /> },
+            { path: 'movement', element: <MovementScreen /> },
+            { path: 'messages/:id?', element: <Messages /> },
           ],
         },
       ],

@@ -9,11 +9,12 @@ import {
   schemas,
 } from '@portfolio/content';
 import { useSyncExternalStore } from 'react';
+import { unreadable } from './contrast.ts';
 import { exampleMessages, exampleTrash } from './examples.ts';
 import { fromSite } from './fromSite.ts';
 import { forget, keep, readKept } from './keep.ts';
 import { at, put, same } from './paths.ts';
-import type { Item, State } from './types.ts';
+import type { Item, State, Trashed } from './types.ts';
 
 type Extra = {
   loading: 'loading' | 'ready' | 'failed';
@@ -175,11 +176,32 @@ async function begin() {
     }
     past = [];
     future = [];
+    tidy();
     publishDue();
     setExtra({ loading: 'ready' });
   } catch {
     setExtra({ loading: 'failed' });
   }
+}
+/** Empties old trash, and moves old messages there when you asked for that. */
+export function tidy() {
+  const before = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const month = before(30);
+  const months = Number(state.prefs.cleanUp ?? 0);
+  const limit = months ? before(months * 30.4) : '';
+  const old = state.messages.filter(
+    (m) => (limit && !m.saved && m.when < limit) || (m.place === 'spam' && m.when < month),
+  );
+  const trash = [
+    ...old
+      .filter((m) => m.place !== 'spam')
+      .map(
+        (m): Trashed => ({ id: newId(), when: today(), name: m.name, what: 'Message', message: m }),
+      ),
+    ...state.trash.filter((t) => t.when > month),
+  ];
+  if (!old.length && trash.length === state.trash.length) return;
+  change({ trash, messages: state.messages.filter((m) => !old.includes(m)) });
 }
 let started = false;
 export function start() {
@@ -391,10 +413,18 @@ export function changesOf({ draft, live }: Pick<State, 'draft' | 'live'>): Chang
 export const useChanges = () => changesOf(useStore());
 
 /** Things that must be fixed before this change can go online. */
-export const stopping = (c: Change) =>
-  c.now && !c.now.hidden && c.is !== 'order'
-    ? review(c.now.kind, c.now.data as never).filter((p) => p.stops)
-    : [];
+export function stopping(c: Change): { path: string; problem: string }[] {
+  if (!c.now || c.now.hidden || c.is === 'order') return [];
+  if (c.now.kind === 'theme') {
+    const theme = (c.now as Item<'theme'>).data;
+    if (!theme.inUse) return [];
+    return unreadable(theme.colours).map((u) => ({
+      path: `colours.${u.name}`,
+      problem: 'unreadable',
+    }));
+  }
+  return review(c.now.kind, c.now.data as never).filter((p) => p.stops);
+}
 
 /** New items that a change points to, and that would not be online yet. */
 export function needed(chosen: Change[], { draft, live }: Pick<State, 'draft' | 'live'>) {
