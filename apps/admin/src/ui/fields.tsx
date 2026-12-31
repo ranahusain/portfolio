@@ -414,6 +414,9 @@ function LinkDialog({
   );
 }
 
+/** Addresses that gave no answer in the last check of all links. */
+export const badLinks = new Set<string>();
+
 export function LinkField({
   label = 'Goes to',
   value,
@@ -431,6 +434,7 @@ export function LinkField({
 }) {
   const store = useStore();
   const [open, setOpen] = useState(false);
+  const dead = value?.to === 'web' && badLinks.has(value.address);
   return (
     <Group label={label} right={right}>
       <button type="button" className="input w-full text-left" onClick={() => setOpen(true)}>
@@ -442,6 +446,11 @@ export function LinkField({
       {wrong && (
         <div className="field-note" data-wrong>
           {wrong}
+        </div>
+      )}
+      {dead && !wrong && (
+        <div className="field-note" data-wrong>
+          This address didn’t open when we checked. Check it, or keep it anyway.
         </div>
       )}
       {open && (

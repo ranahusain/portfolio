@@ -35,7 +35,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { count, dayText, pathOf, placeOf, titleOf } from '../store/names.ts';
 import { change, getState, newId, today, useStore, usesOfFile } from '../store/store.ts';
 import type { Media as File } from '../store/types.ts';
@@ -470,7 +470,9 @@ export function MediaScreen() {
     (m) => fits[show](m) && `${m.name} ${m.description}`.toLowerCase().includes(words),
   );
   const open = media.find((m) => m.id === id) ?? (phone || look === 'list' ? undefined : shown[0]);
-  const used = media.reduce((sum, m) => sum + m.bytes, 0);
+  const [params] = useSearchParams();
+  const full = params.get('state') === 'full';
+  const used = full ? 4.6e9 : media.reduce((sum, m) => sum + m.bytes, 0);
 
   if (phone && open) {
     return (
@@ -567,10 +569,19 @@ export function MediaScreen() {
   );
   const storage = media.length > 0 && (
     <Panel>
+      {used > 4e9 && (
+        <Notice is="warning">
+          Storage is nearly full. Move files you don’t use to the trash to make room.
+        </Notice>
+      )}
       <div className="flex items-baseline justify-between gap-3">
         <span className="font-medium">Storage</span>
         <span className="small">
-          {used ? `${sizeText(used)} added here, of 5 GB` : '5 GB in total'}
+          {full
+            ? '4.6 of 5 GB used (example)'
+            : used
+              ? `${sizeText(used)} added here, of 5 GB`
+              : '5 GB in total'}
         </span>
       </div>
       <Progress done={Math.max(1, (used / 5e9) * 100)} name="Storage used" />

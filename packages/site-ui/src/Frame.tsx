@@ -1,6 +1,6 @@
 import type { Site } from '@portfolio/content';
 import { type ReactNode, useEffect, useRef } from 'react';
-import { Anchor, Button } from './parts.tsx';
+import { Anchor, Button, Photo } from './parts.tsx';
 
 function Menu({ site }: { site: Site }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -48,19 +48,45 @@ function Menu({ site }: { site: Site }) {
 }
 
 export function Header({ site }: { site: Site }) {
-  const { name, menu, button } = site.header;
+  const { name, logo, menu, button } = site.header;
+  // More than seven don't fit beside the button on a small laptop.
+  const first = menu.length > 7 ? menu.slice(0, 6) : menu;
+  const rest = menu.slice(first.length);
   return (
     <header className="site-header">
       <Anchor href="/" className="site-name">
-        {name}
+        {logo ? (
+          <Photo picture={{ ...logo, alt: name }} sizes="240px" first className="site-logo" />
+        ) : (
+          name
+        )}
       </Anchor>
       <nav className="site-links" aria-label="Main">
         <ul>
-          {menu.map((m) => (
+          {first.map((m) => (
             <li key={m.text}>
               <a href={m.href}>{m.text}</a>
             </li>
           ))}
+          {rest.length > 0 && (
+            <li>
+              <details
+                className="more-links"
+                onBlur={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+                }}
+              >
+                <summary>More</summary>
+                <ul>
+                  {rest.map((m) => (
+                    <li key={m.text}>
+                      <a href={m.href}>{m.text}</a>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </li>
+          )}
         </ul>
       </nav>
       <div className="site-actions">

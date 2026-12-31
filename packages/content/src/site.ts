@@ -210,6 +210,12 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
     })
     .filter((a) => preview || a.photos.length);
 
+  /** One photo beside text. A preview keeps its empty place. */
+  const place = (file: { media: string } | null): Slot | null => {
+    const found = picture(file);
+    return found || preview ? { picture: found, caption: '' } : null;
+  };
+
   /* Sections */
 
   const section = (s: Item<'section'>) => {
@@ -285,6 +291,7 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
           ...look,
           type: s.type,
           heading: s.heading,
+          grouped: s.grouped,
           showFirst: s.showFirst,
           roles: roles.map(({ order: _, ...role }) => role),
         };
@@ -296,12 +303,16 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
           .filter((m) => s.display !== 'key-first' || m.key)
           .sort((a, b) => dateOrder(a.date) - dateOrder(b.date))
           .map((m) => ({
+            year: m.date.year,
             when: dateText(m.date),
             short: dateText(m.date, 'short'),
             title: m.title,
             href: address(m.link),
           }));
-        return milestones.length ? { ...look, type: s.type, heading: s.heading, milestones } : null;
+        const { heading, display } = s;
+        return milestones.length
+          ? { ...look, type: s.type, heading, byYear: display === 'by-year', milestones }
+          : null;
       }
       case 'recognition': {
         const { show, award, title, text, background: tone } = s.highlight;
@@ -364,8 +375,74 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
         return { ...look, type: s.type, heading: s.heading, intro: s.intro };
       case 'albums':
         return { ...look, type: s.type, heading: s.heading, intro: s.intro };
+      // The 12 that can be added to any page. One without its main part is not drawn.
+      case 'text': {
+        const paragraphs = s.paragraphs.filter((p) => p.trim());
+        const { type, heading, layout } = s;
+        return paragraphs.length ? { ...look, type, heading, layout, paragraphs } : null;
+      }
+      case 'text-photo': {
+        const { type, heading, text, layout } = s;
+        const photo = place(s.photo);
+        if (!text && !photo?.picture) return null;
+        return { ...look, type, heading, text, layout, photo, button: go(s.button) };
+      }
+      case 'photo-row': {
+        const { type, heading, layout } = s;
+        const chosen = s.photos.map((p) => ({ picture: picture(p.file), caption: p.caption }));
+        const found = chosen.filter((p) => p.picture);
+        const empty = [1, 2, 3].map(() => ({ picture: null, caption: '' }));
+        const slots: Slot[] = found.length || !preview ? found : empty;
+        return slots.length ? { ...look, type, heading, layout, photos: slots } : null;
+      }
+      case 'quote': {
+        const { type, quote, name, role, layout } = s;
+        const photo = layout === 'with-photo' ? place(s.photo) : null;
+        return quote ? { ...look, type, quote, name, role, layout, photo } : null;
+      }
+      case 'numbers': {
+        const { type, heading, layout } = s;
+        const numbers = s.numbers.filter((n) => n.number);
+        return numbers.length ? { ...look, type, heading, layout, numbers } : null;
+      }
+      case 'steps': {
+        const { type, heading, layout } = s;
+        const steps = s.steps.filter((x) => x.title);
+        return steps.length ? { ...look, type, heading, layout, steps } : null;
+      }
+      case 'list': {
+        const { type, heading, layout } = s;
+        const items = s.items.filter((x) => x.title);
+        return items.length ? { ...look, type, heading, layout, items } : null;
+      }
+      case 'cards': {
+        const { type, heading, layout } = s;
+        const cards = s.cards
+          .filter((c) => c.title)
+          .map((c) => ({ title: c.title, text: c.text, button: go(c.button) }));
+        return cards.length ? { ...look, type, heading, layout, cards } : null;
+      }
+      case 'video': {
+        const { type, title, text, address: video, layout } = s;
+        if (!title || !video) return null;
+        return { ...look, type, title, text, layout, address: video, cover: picture(s.cover) };
+      }
+      case 'code-link': {
+        const { type, heading, text, layout } = s;
+        const href = address(s.link);
+        return heading && href ? { ...look, type, heading, text, layout, href } : null;
+      }
+      case 'button-strip': {
+        const { type, heading, layout } = s;
+        const buttons = goes(s.buttons);
+        return buttons.length ? { ...look, type, heading, layout, buttons } : null;
+      }
+      case 'columns': {
+        const { type, heading, layout } = s;
+        const columns = s.columns.filter((c) => c.title);
+        return columns.length ? { ...look, type, heading, layout, columns } : null;
+      }
       default:
-        // The 12 sections that can be added to any page come with the page editor.
         return null;
     }
   };
@@ -439,6 +516,7 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
     resume,
     header: {
       name: header.name,
+      logo: picture(header.logo),
       menu: header.menu.flatMap((m) => {
         const href = m.hidden ? null : address(m.link);
         return href ? [{ text: m.text, href }] : [];

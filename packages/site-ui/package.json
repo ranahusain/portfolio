@@ -11,6 +11,7 @@
     "./site.css": "./src/site.css",
     "./sections.css": "./src/sections.css",
     "./pages.css": "./src/pages.css",
+    "./added.css": "./src/added.css",
     "./movement.css": "./src/movement.css"
   }
 }

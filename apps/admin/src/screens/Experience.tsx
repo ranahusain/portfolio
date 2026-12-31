@@ -18,7 +18,7 @@ import {
   usePhone,
   useToast,
 } from '@portfolio/admin-ui';
-import { dateOrder, noteAt } from '@portfolio/content';
+import { dateOrder, dateText, noteAt, rangeText } from '@portfolio/content';
 import {
   ArrowLeftRight,
   Eye,
@@ -70,6 +70,9 @@ export function useOnTimeline() {
 function RoleForm({ role }: { role: Item<'role'> }) {
   const b = bind(role as Item);
   const { start, end } = role.data;
+  const today = new Date();
+  const endsNow =
+    end && end !== 'now' && end.year === today.getFullYear() && end.month === today.getMonth() + 1;
   const backwards = start && end && end !== 'now' && dateOrder(end) < dateOrder(start);
   const onTimeline = useOnTimeline();
   const { draft } = useStore();
@@ -122,6 +125,19 @@ function RoleForm({ role }: { role: Item<'role'> }) {
         >
           Swap the dates
         </Button>
+      )}
+      {endsNow && !backwards && (
+        <>
+          <Notice>
+            {`This role ends this month. Visitors read “${rangeText(start, end) || dateText(end)}”.`}
+          </Notice>
+          <Button
+            className="self-start"
+            onClick={() => document.querySelector<HTMLElement>('[aria-label^="End:"]')?.click()}
+          >
+            Extend the end date
+          </Button>
+        </>
       )}
       <Tick
         label="I still do this"
@@ -213,7 +229,9 @@ function SectionForm({ section }: { section: Item<'section'> }) {
           onChange={(v) => b.set('grouped', v === 'type')}
         />
         {b.get('grouped') === true && (
-          <Notice>The website can’t group roles yet. Your choice is kept for later.</Notice>
+          <span className="small">
+            Freelance roles go under Work. Each role shows its title, place and dates.
+          </span>
         )}
       </Panel>
       <Panel title="How many to show">

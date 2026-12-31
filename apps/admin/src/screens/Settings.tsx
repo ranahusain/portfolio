@@ -20,7 +20,17 @@ import {
 } from '@portfolio/admin-ui';
 import type { Kind } from '@portfolio/content';
 import { schemas } from '@portfolio/content';
-import { LogOut, Monitor, Moon, Palette, Pencil, Smartphone, Sun, UserRound } from 'lucide-react';
+import {
+  Eye,
+  LogOut,
+  Monitor,
+  Moon,
+  Palette,
+  Pencil,
+  Smartphone,
+  Sun,
+  UserRound,
+} from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { themes } from '../store/fromSite.ts';
@@ -40,7 +50,7 @@ import type { Item } from '../store/types.ts';
 import { ItemFoot, ItemStatus } from '../ui/Editor.tsx';
 import { type Bound, bind, smallOf } from '../ui/fields.tsx';
 import { Screen } from '../ui/Layout.tsx';
-import { SiteFrame } from '../ui/SiteFrame.tsx';
+import { type Shown, SiteFrame } from '../ui/SiteFrame.tsx';
 import { passwordProblem } from './SignIn.tsx';
 
 const setPref = (name: string, value: string | boolean) =>
@@ -97,12 +107,12 @@ const statuses: [Status, string, string][] = [
 /** Both screen sizes of a page that visitors rarely see. */
 function Look({
   title,
-  special,
+  shown,
   onClose,
   children,
 }: {
   title: string;
-  special: 'back-soon' | 'not-found';
+  shown: Shown;
   onClose: () => void;
   children?: ReactNode;
 }) {
@@ -113,14 +123,14 @@ function Look({
       <div className="grid items-start gap-5 lg:grid-cols-[2.2fr_1fr]">
         <div className="flex min-w-0 flex-col gap-2">
           <span className="font-medium">On a computer</span>
-          <SiteFrame height="min(460px, 48dvh)" shown={{ special }} name={`${title}, computer`} />
+          <SiteFrame height="min(460px, 48dvh)" shown={shown} name={`${title}, computer`} />
         </div>
         <div className="flex min-w-0 flex-col gap-2">
           <span className="font-medium">On a phone</span>
           <SiteFrame
             device="phone"
             height="min(560px, 60dvh)"
-            shown={{ special }}
+            shown={shown}
             name={`${title}, phone`}
           />
         </div>
@@ -129,9 +139,35 @@ function Look({
   );
 }
 
+const answers = [
+  ['none', 'Normal'],
+  ['wrong', 'Wrong password'],
+  ['too-many', 'Locked'],
+] as const;
+type Answer = (typeof answers)[number][0];
+/** The page people see while the site is private. */
+function PrivateLook({ start, onClose }: { start: Answer; onClose: () => void }) {
+  const [answer, setAnswer] = useState(start);
+  const { prefs } = useStore();
+  return (
+    <Look
+      title="Private page"
+      shown={{
+        special: 'private',
+        trouble: answer === 'none' ? null : answer,
+        noResume: prefs.resumeOpen === false,
+      }}
+      onClose={onClose}
+    >
+      <Segments wide name="What happened" value={answer} options={answers} onChange={setAnswer} />
+    </Look>
+  );
+}
+
 function StatusPanel({ b, start }: { b: Bound; start: string | null }) {
   const [asking, setAsking] = useState(start === 'back-soon');
   const [open, setOpen] = useState(start === 'back-soon-page');
+  const [locked, setLocked] = useState(start?.startsWith('private-page') ?? false);
   const [password, setPassword] = useState('');
   const { prefs } = useStore();
   const now = b.get<Status>('status');
@@ -157,6 +193,9 @@ function StatusPanel({ b, start }: { b: Bound; start: string | null }) {
                 <span className="small block">{text}</span>
               </span>
             </button>
+            {v === 'private' && (
+              <IconButton icon={Eye} name="See the private page" onClick={() => setLocked(true)} />
+            )}
             {v === 'back-soon' && (
               <IconButton
                 icon={Pencil}
@@ -197,8 +236,20 @@ function StatusPanel({ b, start }: { b: Bound; start: string | null }) {
           }}
         />
       )}
+      {locked && (
+        <PrivateLook
+          start={
+            start === 'private-page-wrong'
+              ? 'wrong'
+              : start === 'private-page-locked'
+                ? 'too-many'
+                : 'none'
+          }
+          onClose={() => setLocked(false)}
+        />
+      )}
       {open && (
-        <Look title="Back soon" special="back-soon" onClose={() => setOpen(false)}>
+        <Look title="Back soon" shown={{ special: 'back-soon' }} onClose={() => setOpen(false)}>
           <TextField {...b.text('backSoon', 'Note for visitors')} long height={70} />
         </Look>
       )}
@@ -218,7 +269,13 @@ function NotFoundPanel({ b, start }: { b: Bound; start: string | null }) {
       <TextButton className="self-start" onClick={() => setOpen(true)}>
         See how it looks
       </TextButton>
-      {open && <Look title="Page not found" special="not-found" onClose={() => setOpen(false)} />}
+      {open && (
+        <Look
+          title="Page not found"
+          shown={{ special: 'not-found' }}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </Panel>
   );
 }

@@ -70,6 +70,27 @@ export function Photo({
   );
 }
 
+/** Where a video can be watched, and the address of its player. */
+export function videoOf(address: string) {
+  const youtube = address.match(/(?:youtu\.be\/|v=|shorts\/|embed\/)([\w-]{11})/)?.[1];
+  const vimeo = address.match(/vimeo\.com\/(?:video\/)?(\d+)/)?.[1];
+  if (youtube) {
+    return {
+      from: 'YouTube',
+      href: `https://www.youtube.com/watch?v=${youtube}`,
+      player: `https://www.youtube-nocookie.com/embed/${youtube}?autoplay=1`,
+    };
+  }
+  if (vimeo) {
+    return {
+      from: 'Vimeo',
+      href: `https://vimeo.com/${vimeo}`,
+      player: `https://player.vimeo.com/video/${vimeo}?autoplay=1&dnt=1`,
+    };
+  }
+  return { from: '', href: address, player: null };
+}
+
 /** A titled text, as used for details, decisions and facts. */
 export function Titled({ title, text }: { title: string; text: string }) {
   return (

@@ -1,6 +1,6 @@
 import type { SiteBlock, SiteStory } from '@portfolio/content';
 import { Fragment } from 'react';
-import { Anchor, Button, Photo, Titled } from './parts.tsx';
+import { Anchor, Button, Photo, Titled, videoOf } from './parts.tsx';
 import { Section } from './Section.tsx';
 
 type Of<T extends SiteBlock['type']> = Extract<SiteBlock, { type: T }>;
@@ -34,14 +34,6 @@ function Pairs({ facts }: { facts: Of<'facts'>['facts'] }) {
 }
 
 const boxTones = ['paper', 'sage', 'pollen', 'stone', 'mist', 'sage-light', 'paper'];
-
-function videoAddress(address: string | null) {
-  if (!address) return null;
-  const youtube = address.match(/(?:youtu\.be\/|v=|shorts\/|embed\/)([\w-]{11})/)?.[1];
-  const vimeo = address.match(/vimeo\.com\/(?:video\/)?(\d+)/)?.[1];
-  if (youtube) return `https://www.youtube.com/watch?v=${youtube}`;
-  return vimeo ? `https://vimeo.com/${vimeo}` : address;
-}
 
 function Block({ b }: { b: SiteBlock }) {
   switch (b.type) {
@@ -244,11 +236,10 @@ function Block({ b }: { b: SiteBlock }) {
         </Section>
       );
     case 'video': {
-      const href = videoAddress(b.address);
-      return href ? (
+      return b.address ? (
         <Section look={b} name="story-buttons">
           <h2 className="t-h1">{b.title}</h2>
-          <Button go={{ text: 'Watch the video', href, look: 'main' }} />
+          <Button go={{ text: 'Watch the video', href: videoOf(b.address).href, look: 'main' }} />
         </Section>
       ) : null;
     }

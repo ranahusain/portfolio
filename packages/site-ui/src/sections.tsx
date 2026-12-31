@@ -1,5 +1,6 @@
 import type { Site, SiteSection } from '@portfolio/content';
 import { useState } from 'react';
+import { Added } from './Added.tsx';
 import { ContactForm } from './ContactForm.tsx';
 import { Collage } from './Gallery.tsx';
 import { Albums, AllProjects } from './Lists.tsx';
@@ -103,9 +104,47 @@ function ProjectsHeading({ s }: { s: Of<'projects-heading'> }) {
   );
 }
 
+const roleGroups = [
+  { name: 'Work', types: ['work', 'freelance'] },
+  { name: 'Teaching', types: ['teaching'] },
+  { name: 'Leadership', types: ['leadership'] },
+];
+
+function GroupedRoles({ roles }: { roles: Of<'experience'>['roles'] }) {
+  return (
+    <div className="role-groups">
+      {roleGroups.map(({ name, types }) => {
+        const inside = roles.filter((r) => types.includes(r.type));
+        if (!inside.length) return null;
+        return (
+          <section key={name} aria-label={name}>
+            <h3 className="t-h2">{name}</h3>
+            <ol>
+              {inside.map((r) => (
+                <li key={`${r.title} ${r.where}`}>
+                  <h4 className="t-h3">{r.title}</h4>
+                  <p className="t-small soft">{[r.where, r.dates].filter(Boolean).join(', ')}</p>
+                </li>
+              ))}
+            </ol>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 function Experience({ s }: { s: Of<'experience'> }) {
   const [all, setAll] = useState(false);
   const shown = all ? s.roles : s.roles.slice(0, s.showFirst);
+  if (s.grouped) {
+    return (
+      <Section look={s} name="experience">
+        <h2 className="t-h1">{s.heading}</h2>
+        <GroupedRoles roles={s.roles} />
+      </Section>
+    );
+  }
   return (
     <Section look={s} name="experience">
       <h2 className="t-h1">{s.heading}</h2>
@@ -240,6 +279,6 @@ export function AnySection({ s, site }: { s: SiteSection; site: Site }) {
     case 'albums':
       return <Albums s={s} albums={site.albums} />;
     default:
-      return null;
+      return <Added s={s} />;
   }
 }

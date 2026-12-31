@@ -223,7 +223,11 @@ export function HeroScreen() {
               label="Date"
               type="date"
               value={open.from ?? ''}
-              hint="The text below stays as you write it until you change it."
+              hint={
+                open.from
+                  ? `Visitors see “${open.text}”. On that day, choose “Open to work” here. The site can’t change it by itself yet.`
+                  : 'Then write it in the text below, such as “Open to work from June 2027”.'
+              }
               onChange={(from) => b.set('availability.from', from || null)}
             />
           )}

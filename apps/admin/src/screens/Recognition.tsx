@@ -248,7 +248,10 @@ function AwardForm({ award }: { award: AwardItem }) {
       {expires && (
         <>
           <DateField label="Expires" value={data.expires} onChange={(v) => b.set('expires', v)} />
-          <Notice>After that date it is hidden, never deleted.</Notice>
+          <Notice>
+            After that date it is hidden, never deleted. A reminder a month before starts when the
+            admin is connected.
+          </Notice>
         </>
       )}
       <Toggle

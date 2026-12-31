@@ -49,6 +49,7 @@ function HeaderForm({ item }: { item: Item<'header'> }) {
     const target = !m.hidden && hidden(m.link);
     return target ? [{ name: m.text, target }] : [];
   });
+  const shownItems = data.menu.filter((m) => !m.hidden).length;
   return (
     <>
       <Panel title="Site name">
@@ -66,14 +67,11 @@ function HeaderForm({ item }: { item: Item<'header'> }) {
         />
         <TextField {...b.text('name', 'Name')} />
         {logo && (
-          <>
-            <PhotoField
-              label="Logo"
-              value={data.logo?.media ?? null}
-              onChange={(id) => b.set('logo', id && { media: id })}
-            />
-            <Notice>The website shows the name for now. Your logo is kept for later.</Notice>
-          </>
+          <PhotoField
+            label="Logo"
+            value={data.logo?.media ?? null}
+            onChange={(id) => b.set('logo', id && { media: id })}
+          />
         )}
       </Panel>
       <Panel title="Menu items">
@@ -119,9 +117,9 @@ function HeaderForm({ item }: { item: Item<'header'> }) {
             {`“${name}” goes to something hidden, so this menu item is hidden too.`}
           </Notice>
         ))}
-        {data.menu.filter((m) => !m.hidden).length > 7 && (
+        {shownItems > 7 && (
           <Notice is="warning">
-            {`${data.menu.length} items don’t fit beside the button on a small laptop. Keep 7 or fewer.`}
+            {`${shownItems} items don’t fit beside the button on a small laptop. The last ${shownItems - 6} move into a “More” menu.`}
           </Notice>
         )}
       </Panel>

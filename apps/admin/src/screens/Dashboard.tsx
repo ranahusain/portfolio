@@ -1,4 +1,5 @@
 import {
+  Bone,
   Button,
   Icon,
   IconButton,
@@ -7,10 +8,12 @@ import {
   Progress,
   Status,
   usePhone,
+  useToast,
 } from '@portfolio/admin-ui';
 import { review } from '@portfolio/content';
 import { ChevronRight, Circle, CircleCheck, Search } from 'lucide-react';
-import { Link, useNavigate } from 'react-router';
+import { type ReactNode, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   agoText,
   count,
@@ -25,6 +28,8 @@ import { visitors } from '../store/numbers.ts';
 import { itemsOf, useChanges, useStore } from '../store/store.ts';
 import type { State } from '../store/types.ts';
 import { PlaceLink, QuickAdd, Screen, useSheets, useUnread } from '../ui/Layout.tsx';
+
+const clock = new Intl.DateTimeFormat('en', { hour: 'numeric', minute: '2-digit' });
 
 type Todo = { text: string; where: string; path: string; done: boolean };
 /** What would make the website better, read from the content itself. */
@@ -111,6 +116,11 @@ export function Dashboard() {
   const go = useNavigate();
   const open = useSheets();
   const { messages, versions, draft } = store;
+  const [params, setParams] = useSearchParams();
+  const state = params.get('state');
+  const leave = () => setParams({}, { replace: true });
+  const toast = useToast();
+  const [checked] = useState(() => new Date());
   const todos = todoOf(store);
   const left = todos.filter((t) => !t.done);
   const inbox = messages.filter((m) => m.place === 'inbox').slice(0, 3);
@@ -124,7 +134,44 @@ export function Dashboard() {
       : 'Nothing is waiting.'
   }`;
 
-  const status = (
+  // A site without its first words is new.
+  const first = state === 'first-day' || (!state && todos.slice(0, 3).every((t) => !t.done));
+  const hero = itemsOf(draft, 'section').find((s) => s.data.type === 'hero');
+  const welcome = (
+    <Panel>
+      <h2>Welcome. Your site has its design, and now it needs your content.</h2>
+      <p>Start with the homepage. It takes about 10 minutes.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          look="main"
+          onClick={() => go(hero?.parent_id ? `/pages/${hero.parent_id}` : '/pages')}
+        >
+          Edit the homepage
+        </Button>
+        <Button look="quiet" onClick={() => (state ? leave() : go('/all-screens'))}>
+          Look around first
+        </Button>
+      </div>
+    </Panel>
+  );
+  const silent = (
+    <Notice
+      is="wrong"
+      action="Check again"
+      onAction={async () => {
+        const ok = await fetch('/api/site').then(
+          (r) => r.ok,
+          () => false,
+        );
+        if (!ok) return toast({ text: 'Still no answer. Try again in a minute.' });
+        leave();
+        toast({ text: 'Your site answers again', icon: CircleCheck });
+      }}
+    >
+      {`Your site didn’t answer when we checked at ${clock.format(checked)}. Visitors may see an error. The last version is safe.`}
+    </Notice>
+  );
+  const banner = (
     <section
       className={`flex flex-wrap items-center justify-between gap-4 rounded-[36px_8px] bg-forest text-on-dark ${phone ? 'p-[22px]' : 'p-[30px]'}`}
     >
@@ -147,6 +194,7 @@ export function Dashboard() {
       )}
     </section>
   );
+  const status = state === 'not-reached' ? silent : first ? welcome : banner;
   const finish = (
     <Panel
       title="Finish your site"
@@ -242,13 +290,19 @@ export function Dashboard() {
         </Link>
       }
     >
-      <div className="flex flex-wrap items-baseline gap-2.5">
-        <span className="serif text-[2.75rem] leading-[50px]">
-          {week.reduce((sum, v) => sum + v.count, 0)}
-        </span>
-        <span className="small">Example numbers.</span>
-      </div>
-      <WeekLine values={week} />
+      {state === 'no-visitors' || first ? (
+        <p>Numbers appear after your first visitor. Your own visits are never counted.</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <span className="serif text-[2.75rem] leading-[50px]">
+              {week.reduce((sum, v) => sum + v.count, 0)}
+            </span>
+            <span className="small">Example numbers.</span>
+          </div>
+          <WeekLine values={week} />
+        </>
+      )}
     </Panel>
   );
   const adding = (
@@ -257,6 +311,26 @@ export function Dashboard() {
     </Panel>
   );
   const name = `${hello}, Hussain`;
+  if (state === 'loading') {
+    const waiting: ReactNode = ['a', 'b', 'c'].map((k) => (
+      <Panel key={k}>
+        <Bone width="55%" />
+        <Bone width="85%" height={10} />
+        <Bone width="55%" />
+        <Bone width="85%" height={10} />
+      </Panel>
+    ));
+    return (
+      <Screen title={name} phone={{ title: 'Hussain Ashraf', tab: 'Dashboard' }}>
+        <span className="sr-only" role="status">
+          Loading
+        </span>
+        <div className="grid gap-5 lg:grid-cols-2" aria-busy="true">
+          {waiting}
+        </div>
+      </Screen>
+    );
+  }
   if (phone) {
     return (
       <Screen

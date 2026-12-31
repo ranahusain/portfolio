@@ -177,6 +177,12 @@ main:focus {
 a.site-name {
   padding-block: 4px;
 }
+.site-logo {
+  width: auto;
+  max-width: 240px;
+  height: 44px;
+  object-fit: contain;
+}
 .site-links ul {
   display: flex;
   gap: clamp(20px, 2.5vw, 36px);
@@ -191,6 +197,26 @@ a.site-name {
 .site-footer a:hover {
   text-decoration: underline;
   text-underline-offset: 5px;
+}
+.more-links {
+  position: relative;
+}
+.more-links summary {
+  padding-block: 10px;
+  font: var(--label);
+  cursor: pointer;
+}
+.more-links ul {
+  position: absolute;
+  right: -20px;
+  top: 100%;
+  z-index: 5;
+  display: block;
+  min-width: 180px;
+  padding: 10px 20px;
+  border-radius: 28px 6px;
+  background: var(--color-white);
+  box-shadow: var(--shadow);
 }
 .site-actions {
   display: flex;

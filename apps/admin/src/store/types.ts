@@ -20,6 +20,8 @@ export type Message = {
   unread: boolean;
   saved: boolean;
   replied: boolean;
+  /** When you marked it as replied. */
+  repliedOn?: string;
   place: 'inbox' | 'archive' | 'spam';
   note: string;
 };

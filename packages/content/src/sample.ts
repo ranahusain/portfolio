@@ -4,14 +4,120 @@ import type { MediaRow, Row } from './site.ts';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
+/** One of each section that can be added to any page, with its layouts. */
+export function added(photo: { media: string } | null) {
+  const to = (text: string) => ({ text, link: { to: 'web', address: 'https://example.com/' } });
+  const titled = (words: string[]) =>
+    words.map((title) => ({ title, text: `A few words about ${title.toLowerCase()}.` }));
+  return [
+    {
+      type: 'text',
+      heading: 'How the library counts seeds',
+      paragraphs: ['Each visitor adds one packet.', 'A packet needs **five** seeds.'],
+      layouts: ['beside', 'one-column'],
+    },
+    {
+      type: 'text-photo',
+      background: 'mist',
+      heading: 'Based in a small town',
+      text: 'The library is open on market days.',
+      photo,
+      button: to('Email me'),
+      layouts: ['photo-right', 'photo-left', 'photo-above'],
+    },
+    {
+      type: 'photo-row',
+      heading: 'Moments from this year',
+      photos: photo
+        ? ['On stage', 'Market', 'Team'].map((caption) => ({ file: photo, caption }))
+        : [],
+      layouts: ['first-larger', 'same', 'one-tall'],
+    },
+    {
+      type: 'quote',
+      background: 'sage-light',
+      quote: 'The seeds came up, all of them.',
+      name: 'Omar Haddad',
+      role: 'gardener',
+      photo,
+      layouts: ['large', 'with-photo'],
+    },
+    {
+      type: 'numbers',
+      background: 'forest',
+      heading: 'In numbers',
+      numbers: [
+        { number: '5', label: 'shelves' },
+        { number: '3', label: 'people in the team' },
+        { number: '2027', label: 'the year we open' },
+      ],
+      layouts: ['side-by-side', 'stacked'],
+    },
+    {
+      type: 'steps',
+      heading: 'How a packet travels',
+      steps: titled(['Pick', 'Dry', 'Pack', 'Share']),
+      layouts: ['stem-across', 'stem-down', 'blocks'],
+    },
+    {
+      type: 'list',
+      background: 'mist',
+      heading: 'What the library does',
+      items: titled(['Keeps every packet', 'Shows a date', 'Waits for spring', 'Needs no account']),
+      layouts: ['beside', 'two-columns'],
+    },
+    {
+      type: 'cards',
+      heading: 'Three kinds of seeds',
+      cards: titled(['Flowers', 'Vegetables', 'Trees']).map((c) => ({ ...c, button: to('Open') })),
+      layouts: ['first-wider', 'rows'],
+    },
+    {
+      type: 'video',
+      title: 'A walk through the library',
+      text: 'Two minutes between the shelves.',
+      address: 'https://www.youtube.com/watch?v=aaaaaaaaaaa',
+      layouts: ['wide', 'beside'],
+    },
+    {
+      type: 'code-link',
+      background: 'mist',
+      heading: 'Read the code',
+      text: 'Everything is public.',
+      link: { to: 'web', address: 'https://github.com/example/seeds' },
+      layouts: ['panel', 'row'],
+    },
+    {
+      type: 'button-strip',
+      background: 'pollen',
+      heading: 'Want the short version?',
+      buttons: [to('Download'), { ...to('Write'), look: 'second' }],
+      layouts: ['one-line', 'centred'],
+    },
+    {
+      type: 'columns',
+      background: 'stone',
+      heading: 'At a glance',
+      columns: titled(['Study', 'Place', 'Open to']),
+      layouts: ['equal', 'first-wider'],
+    },
+  ];
+}
+
 export function sample({
   milestones = 11,
   pictures = true,
   long = false,
+  layout = 0,
+  section: also = {},
 }: {
   milestones?: number;
   pictures?: boolean;
   long?: boolean;
+  /** Which layout the added sections have: 0, 1 or 2. */
+  layout?: 0 | 1 | 2;
+  /** Other settings for a section of the homepage, by its type. */
+  section?: Record<string, object>;
 } = {}) {
   const rows: Row[] = [];
   let count = 0;
@@ -137,7 +243,8 @@ export function sample({
       { name: 'Message', type: 'long', needed: true },
     ],
   });
-  const section = (page: string, data: object) => add('section', data, { parent_id: page });
+  const section = (page: string, data: { type: string; [more: string]: unknown }) =>
+    add('section', { ...data, ...also[data.type] }, { parent_id: page });
   section(home, { type: 'hero' });
   const about = section(home, { type: 'about', linkName: 'about' });
   section(home, { type: 'how-i-work', heading: 'How I work' });
@@ -152,6 +259,11 @@ export function sample({
   section(home, { type: 'contact' });
   section(projectsPage, { type: 'all-projects', heading: 'All projects' });
   section(gallery, { type: 'albums', heading: 'Gallery' });
+  const extra = add('page', { name: 'Garden notes' }, { slug: 'garden-notes' });
+  for (const { layouts, ...data } of added(pictures ? { media: id(901) } : null)) {
+    const last = layouts.length - 1;
+    section(extra, Object.assign(data, { layout: layouts[Math.min(layout, last)] }));
+  }
   add('header', {
     name: 'Sara Malik',
     menu: [{ text: 'About', link: { to: 'section', section: { item: about } } }],

@@ -41,7 +41,7 @@ import {
   X,
 } from 'lucide-react';
 import { type CSSProperties, type ReactNode, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { exampleAlbums } from '../store/examples.ts';
 import { count, slugFrom } from '../store/names.ts';
 import {
@@ -61,7 +61,14 @@ import { ItemFoot, ItemStatus, PhonePreview, PreviewColumn } from '../ui/Editor.
 import { bind, FocusDialog, setMedia, smallOf, UploadButton } from '../ui/fields.tsx';
 import { useRowActions } from '../ui/ItemList.tsx';
 import { Saved, Screen } from '../ui/Layout.tsx';
-import { photoNotes, UploadList, uploads, useUploads } from '../ui/Uploads.tsx';
+import {
+  failedUpload,
+  type Job,
+  photoNotes,
+  UploadList,
+  uploads,
+  useUploads,
+} from '../ui/Uploads.tsx';
 import { useTab } from '../ui/useTab.ts';
 
 type Album = Item<'album'>;
@@ -86,9 +93,19 @@ const usePhotos = () => {
 /* Uploading --------------------------------------------------------------- */
 
 /** Where new photos go, while they are being read. */
-function Uploading({ to, onClose }: { to?: string | undefined; onClose: () => void }) {
+function Uploading({
+  to,
+  example,
+  onClose,
+}: {
+  to?: string | undefined;
+  /** Shows a moment instead of real files. */
+  example?: Job[] | undefined;
+  onClose: () => void;
+}) {
   const { draft } = useStore();
-  const jobs = useUploads();
+  const mine = useUploads();
+  const jobs = example ?? mine;
   const phone = usePhone();
   const go = useNavigate();
   const albums = itemsOf(draft, 'album');
@@ -139,7 +156,7 @@ function Uploading({ to, onClose }: { to?: string | undefined; onClose: () => vo
     </UploadButton>
   );
   const end = (
-    <Button look="main" disabled={!ready.length || working} onClick={finish}>
+    <Button look="main" disabled={!ready.length || working || Boolean(example)} onClick={finish}>
       Continue
     </Button>
   );
@@ -970,7 +987,9 @@ export function Gallery() {
   const { draft, photos } = usePhotos();
   const { album: albumId, photo: photoId } = useParams();
   const [tab, setTab] = useTab<'albums' | 'photos' | 'homepage'>('albums');
-  const [shown, setShown] = useState<'upload' | 'preview' | null>(null);
+  const [params] = useSearchParams();
+  const example = params.get('state') === 'upload-failed' ? failedUpload : undefined;
+  const [shown, setShown] = useState<'upload' | 'preview' | null>(example ? 'upload' : null);
   const phone = usePhone();
   const go = useNavigate();
   const album = itemsOf(draft, 'album').find((a) => a.id === albumId);
@@ -979,7 +998,9 @@ export function Gallery() {
     return <AlbumScreen key={album.id} album={album} photo={photo} />;
   }
   const section = itemsOf(draft, 'section').find((s) => s.data.type === 'gallery');
-  if (phone && shown === 'upload') return <Uploading onClose={() => setShown(null)} />;
+  if (phone && shown === 'upload') {
+    return <Uploading example={example} onClose={() => setShown(null)} />;
+  }
   if (phone && shown === 'preview') {
     return <PhonePreview shown={{ only: ['gallery'] }} onClose={() => setShown(null)} />;
   }
@@ -1053,7 +1074,9 @@ export function Gallery() {
         </Button>
       )}
       {body}
-      {!phone && shown === 'upload' && <Uploading onClose={() => setShown(null)} />}
+      {!phone && shown === 'upload' && (
+        <Uploading example={example} onClose={() => setShown(null)} />
+      )}
     </Screen>
   );
 }

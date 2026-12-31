@@ -27,7 +27,7 @@ import { change, find, getState, newId, setAt, single, today, useStore } from '.
 import type { Item, State } from '../store/types.ts';
 import { answers } from '../ui/checkLink.ts';
 import { Editor, ItemFoot, ItemStatus, PhonePreview } from '../ui/Editor.tsx';
-import { type Bound, bind, PhotoField, smallOf } from '../ui/fields.tsx';
+import { type Bound, badLinks, bind, PhotoField, smallOf } from '../ui/fields.tsx';
 import { Saved, Screen } from '../ui/Layout.tsx';
 import { useTab } from '../ui/useTab.ts';
 import { addressOf, allPages } from './Pages.tsx';
@@ -434,6 +434,8 @@ function useCheck() {
       }),
     );
     lastCheck = { when: today(), bad };
+    badLinks.clear();
+    for (const l of bad) badLinks.add(l.address);
     setResult(lastCheck);
     setDone(null);
   };

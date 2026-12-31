@@ -95,6 +95,7 @@ export function UploadRow({ job }: { job: Job }) {
 
 export function UploadList({ jobs }: { jobs: Job[] }) {
   const ready = jobs.filter((j) => j.state === 'done').length;
+  const failed = jobs.some((j) => j.state === 'failed');
   return (
     <>
       <div className="flex items-baseline justify-between gap-3">
@@ -108,9 +109,23 @@ export function UploadList({ jobs }: { jobs: Job[] }) {
           <UploadRow key={j.id} job={j} />
         ))}
       </div>
+      {failed && ready > 0 && (
+        <span className="small">
+          {ready === 1 ? 'The other file is safe.' : `The other ${ready} files are safe.`}
+        </span>
+      )}
     </>
   );
 }
+
+/** How a dropped connection will look, in All screens. */
+export const failedUpload: Job[] = ['stage', 'crowd', 'team', 'camera', 'hall'].map((name, id) => ({
+  id: -1 - id,
+  file: new File([], `${name}.jpg`, { type: 'image/jpeg' }),
+  ...(name === 'crowd'
+    ? { state: 'failed', problem: 'The connection dropped.' }
+    : { state: 'done' }),
+}));
 
 export const photoNotes = (
   <>

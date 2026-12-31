@@ -237,14 +237,14 @@ export function fromSite(site: Site) {
             const said = { title, description: about, type: kind };
             add('role', { ...said, organisation, place: place ?? '', ...readRange(dates) });
           }
-          more = { heading: s.heading, showFirst: s.showFirst };
+          more = { heading: s.heading, showFirst: s.showFirst, grouped: s.grouped };
           break;
         case 'timeline':
           for (const m of s.milestones) {
             const to = m.href && link(m.href);
             add('milestone', { date: readDate(m.when), title: m.title, link: to || null });
           }
-          more = { heading: s.heading };
+          more = { heading: s.heading, display: s.byYear ? 'by-year' : 'sideways' };
           break;
         case 'recognition': {
           let award: string | null = null;
@@ -284,7 +284,9 @@ export function fromSite(site: Site) {
         case 'gallery':
           more = { heading: s.heading, intro: s.intro };
           break;
-        default:
+        case 'projects-heading':
+        case 'all-projects':
+        case 'albums':
           more = { heading: s.heading, intro: s.intro };
       }
       add('section', { ...look, ...more }, { id: key, parent_id });

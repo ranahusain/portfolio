@@ -1,5 +1,14 @@
 import { buildSite, type Row, type Site } from '@portfolio/content';
-import { AnySection, BackSoon, Footer, FormLook, Frame, find, Header } from '@portfolio/site-ui';
+import {
+  AnySection,
+  BackSoon,
+  Footer,
+  FormLook,
+  Frame,
+  find,
+  Header,
+  PrivatePage,
+} from '@portfolio/site-ui';
 import {
   type ComponentProps,
   type ReactNode,
@@ -114,7 +123,11 @@ export type Shown = {
   header?: boolean;
   footer?: boolean;
   /** Something else than a page. */
-  special?: 'back-soon' | 'not-found' | 'menu';
+  special?: 'back-soon' | 'not-found' | 'menu' | 'private';
+  /** What went wrong on the private page. */
+  trouble?: ComponentProps<typeof PrivatePage>['trouble'];
+  /** Leaves out the resume button of the private page. */
+  noResume?: boolean;
   /** What is online now, instead of your changes. */
   live?: boolean;
   /** Text of the announcement bar. */
@@ -133,6 +146,10 @@ function Content({ site, shown }: { site: Site; shown: Shown }) {
     if (special === 'menu') menu.current?.querySelector('dialog')?.setAttribute('open', '');
   }, [special]);
   if (special === 'back-soon') return <BackSoon site={site} />;
+  if (special === 'private') {
+    const seen = shown.noResume ? { ...site, resume: null } : site;
+    return <PrivatePage site={seen} trouble={shown.trouble ?? null} />;
+  }
   if (special === 'menu') {
     return (
       <div ref={menu} className="site">

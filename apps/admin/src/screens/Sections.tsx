@@ -54,13 +54,23 @@ import { devices, PhonePreview } from '../ui/Editor.tsx';
 import { bind, Dot, TonePick } from '../ui/fields.tsx';
 import { Saved, Screen } from '../ui/Layout.tsx';
 import { drawings, PicturePick } from '../ui/pictures.tsx';
-import { type Device, SiteFrame } from '../ui/SiteFrame.tsx';
+import { type Device, SiteFrame, siteOf } from '../ui/SiteFrame.tsx';
 import { addable, layoutsOf, SectionContent } from '../ui/sectionForms.tsx';
 import { addressOf } from './Pages.tsx';
 
 type Sect = Item<'section'>;
 const dark = (tone: Tone) => tone === 'forest' || tone === 'moss';
-const drawn = new Set(addable.map(([type]) => type));
+const added = new Set(addable.map(([type]) => type));
+/** The background a new section starts with, from the design. */
+const startTone: Partial<Record<Section['type'], Tone>> = {
+  'text-photo': 'mist',
+  quote: 'sage-light',
+  numbers: 'forest',
+  list: 'mist',
+  'code-link': 'mist',
+  'button-strip': 'pollen',
+  columns: 'stone',
+};
 
 /** The background visitors see. Contact is always dark, so it never shows in the theme colours. */
 const toneOf = (s: Sect) => s.data.background;
@@ -80,7 +90,7 @@ const editText = (s: Sect) => {
 };
 
 function Settings({ item, onGone }: { item: Sect; onGone: () => void }) {
-  const { draft } = useStore();
+  const { draft, media, resumes } = useStore();
   const phone = usePhone();
   const act = useActions();
   const b = bind(item as Item);
@@ -88,6 +98,9 @@ function Settings({ item, onGone }: { item: Sect; onGone: () => void }) {
   const project =
     data.type === 'project' ? (find(draft, data.project.item) as Item<'project'>) : undefined;
   const text = editText(item);
+  const drawn = siteOf(draft, media, resumes.length > 0).pages.some((p) =>
+    p.sections.some((s) => s.key === item.id),
+  );
   const choices = layoutsOf(data.type);
   const copy = () => {
     const id = add(
@@ -123,8 +136,16 @@ function Settings({ item, onGone }: { item: Sect; onGone: () => void }) {
           {project ? 'Edit this project’s text and pictures' : 'Edit the text and pictures'}
         </Link>
       )}
-      {drawn.has(data.type) && (
-        <Notice>The website can’t show this section yet. What you write is kept.</Notice>
+      {item.hidden && (
+        <Notice
+          action={`Show “${titleOf(item as Item, draft)}”`}
+          onAction={() => setItem(item.id, { hidden: false })}
+        >
+          Hidden sections keep their content. Visitors never see them.
+        </Notice>
+      )}
+      {!item.hidden && added.has(data.type) && !drawn && (
+        <Notice>This section is not on the page yet. Fill in its main part and it appears.</Notice>
       )}
       <SectionContent key={item.id} item={item} />
       {project && (
@@ -147,6 +168,9 @@ function Settings({ item, onGone }: { item: Sect; onGone: () => void }) {
         <PicturePick label="Layout" choices={choices} {...b.pick<string>('layout')} />
       )}
       <TonePick value={data.background} onChange={(t) => b.set('background', t)} />
+      <span className="small">
+        You choose the background. The site picks the text colour that stays easy to read.
+      </span>
       <Group label="Space above and below">
         <Segments
           name="Space above and below"
@@ -363,7 +387,7 @@ export function Sections() {
   const insert = (type: Section['type']) => {
     const made = add(
       'section',
-      { type },
+      { type, background: startTone[type] ?? 'paper' },
       { parent_id: page.id, ...(chosen && { after: chosen.id }) },
     );
     setAdding(false);
@@ -503,11 +527,6 @@ export function Sections() {
             ),
           }}
         >
-          {chosen.hidden && (
-            <Button icon={Eye} onClick={() => setItem(chosen.id, { hidden: false })}>
-              Show “{name(chosen)}”
-            </Button>
-          )}
           <Settings item={chosen} onGone={() => go(base)} />
         </Screen>
       );

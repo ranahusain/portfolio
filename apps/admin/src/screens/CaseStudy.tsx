@@ -53,7 +53,17 @@ import {
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { linkText, titleOf } from '../store/names.ts';
-import { add, change, edit, find, getState, itemsOf, undo, useStore } from '../store/store.ts';
+import {
+  add,
+  change,
+  edit,
+  find,
+  getState,
+  itemsOf,
+  setItem,
+  undo,
+  useStore,
+} from '../store/store.ts';
 import type { Item } from '../store/types.ts';
 import { devices, PhonePreview } from '../ui/Editor.tsx';
 import {
@@ -484,7 +494,21 @@ export function CaseStudy() {
   const b = bind(item as Item);
   const set = (next: Block[]) =>
     edit<'case-study'>(item.id, (d: Content<'case-study'>) => ({ ...d, blocks: next }));
-  const shown = { path: `/projects/${project.slug}` };
+  // A hidden story can still be looked at here.
+  const shown = {
+    path: `/projects/${project.slug}`,
+    ...((item.hidden || project.hidden) && {
+      items: draft.map((i) =>
+        i.id === item.id || i.id === project.id ? { ...i, hidden: false } : i,
+      ),
+    }),
+  };
+  const switchStory = () => setItem(item.id, { hidden: !item.hidden });
+  const story = item.hidden && (
+    <Notice action="Show the story" onAction={switchStory}>
+      Visitors see the project, without a “Read the case study” button.
+    </Notice>
+  );
   const remove = (i: number) => {
     set(blocks.filter((_, n) => n !== i));
     go(base);
@@ -683,6 +707,11 @@ export function CaseStudy() {
               actions={[
                 { icon: Settings2, text: 'Page settings', onClick: () => setBox('settings') },
                 { icon: Bookmark, text: 'Save as a template', onClick: () => setBox('template') },
+                {
+                  icon: item.hidden ? Eye : EyeOff,
+                  text: item.hidden ? 'Show the story' : 'Hide the story',
+                  onClick: switchStory,
+                },
               ]}
             />
           ),
@@ -700,6 +729,7 @@ export function CaseStudy() {
           <span className="small">Case study. {time}</span>
           <Saved />
         </div>
+        {story}
         {blocks.length ? list : empty}
         {boxes}
       </Screen>
@@ -712,6 +742,9 @@ export function CaseStudy() {
       flush
       right={
         <>
+          <Button icon={item.hidden ? Eye : EyeOff} onClick={switchStory}>
+            {item.hidden ? 'Show the story' : 'Hide the story'}
+          </Button>
           <Button icon={Bookmark} onClick={() => setBox('template')}>
             Save as a template
           </Button>
@@ -729,6 +762,7 @@ export function CaseStudy() {
           </Button>
         </div>
         <div className="editor-form editor-canvas">
+          {story}
           <div className="sticky top-[88px] flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span className="small">{time}</span>

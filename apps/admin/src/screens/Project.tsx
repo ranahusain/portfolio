@@ -7,6 +7,7 @@ import {
   Panel,
   RichField,
   SelectField,
+  Status,
   Tag,
   TextField,
   Toggle,
@@ -555,7 +556,7 @@ function Need({ item }: { item: Item<'project'> }) {
 }
 
 export function ProjectScreen() {
-  const { draft } = useStore();
+  const { draft, live } = useStore();
   const { id } = useParams();
   const go = useNavigate();
   const phone = usePhone();
@@ -590,6 +591,14 @@ export function ProjectScreen() {
               {story ? 'Edit case study' : 'Write a case study'}
             </Link>
           </ItemBar>
+          {!item.hidden && story && (story.hidden || !live.some((i) => i.id === story.id)) && (
+            <div className="card !flex-row flex-wrap items-center justify-between !gap-3">
+              <span className="small min-w-0 flex-1">
+                Visitors see the project, without a “Read the case study” button.
+              </span>
+              <Status is="draft">Case study draft</Status>
+            </div>
+          )}
           {parts(item).map((p) => {
             const on = open.includes(p.name);
             return (

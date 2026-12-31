@@ -44,6 +44,7 @@ export const exampleMessages: Message[] = [
   message('four', ago(8), 'Job', ['We have a junior full-stack role open.'], {
     saved: true,
     replied: true,
+    repliedOn: ago(6),
   }),
   message('five', ago(13), 'Other', ['Could you host our tech event in March?']),
   message('seven', ago(3), 'Other', ['Buy 10,000 followers today.'], { place: 'spam' }),

@@ -1,10 +1,11 @@
 import type { Site } from '@portfolio/content';
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { Frame } from './Frame.tsx';
 import { Album } from './Gallery.tsx';
-import { Button } from './parts.tsx';
+import { Anchor, Button } from './parts.tsx';
 import { Story } from './Story.tsx';
 import { AnySection } from './sections.tsx';
+import stack from './stack.webp';
 
 const tidy = (path: string) => (path.length > 1 ? path.replace(/\/+$/, '') : path);
 
@@ -35,13 +36,116 @@ export function BackSoon({ site }: { site: Site }) {
   );
 }
 
+/** These draw the main heading of a page themselves. */
+const titled = new Set<string>(['hero', 'all-projects', 'albums']);
+
+/** What an answer to the password can be. The server gives these. */
+type Trouble = 'wrong' | 'too-many';
+const troubles: Record<Trouble, string> = {
+  wrong: 'That password isn’t right. Check for capital letters and try again.',
+  'too-many': 'Too many wrong tries. Wait 15 minutes, then try again.',
+};
+
+/** Shown to everyone without the password. */
+export function PrivatePage({
+  site,
+  trouble = null,
+  onOpen,
+}: {
+  site: Site;
+  trouble?: Trouble | null;
+  onOpen?: (password: string) => void;
+}) {
+  const id = useId();
+  const [shown, setShown] = useState(false);
+  const [first = site.name] = site.name.split(' ');
+  return (
+    <div className="site">
+      <header className="site-header">
+        <span className="site-name">{site.header.name}</span>
+      </header>
+      <main className="private">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onOpen?.(String(new FormData(e.currentTarget).get('password') ?? ''));
+          }}
+        >
+          <h1 className="t-display">This site is private for now</h1>
+          <p className="t-lead private-lead">Type the password {first} gave you.</p>
+          <div className="private-field">
+            <label className="t-label" htmlFor={id}>
+              Password
+            </label>
+            <span className="private-box">
+              <input
+                id={id}
+                name="password"
+                type={shown ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                aria-invalid={Boolean(trouble)}
+                aria-describedby={trouble ? `${id}-error` : undefined}
+              />
+              <button
+                type="button"
+                aria-label={shown ? 'Hide the password' : 'Show the password'}
+                aria-pressed={shown}
+                onClick={() => setShown(!shown)}
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
+            </span>
+            <div role="alert">
+              {trouble && (
+                <p id={`${id}-error`} className="t-small private-error">
+                  {troubles[trouble]}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="buttons">
+            <button type="submit" className="button button-main" disabled={trouble === 'too-many'}>
+              Open the site
+            </button>
+            {site.resume && (
+              <Button go={{ text: 'Download resume', href: site.resume, look: 'second' }} />
+            )}
+          </div>
+          {site.email && (
+            <p className="t-small private-lead">
+              No password? Write to{' '}
+              <Anchor href={site.email} className="private-mail">
+                {site.email.replace('mailto:', '')}
+              </Anchor>
+            </p>
+          )}
+        </form>
+        <div className="private-picture">
+          <img src={stack} alt="" />
+        </div>
+      </main>
+    </div>
+  );
+}
+
 /** What belongs to an address. */
 export function find(site: Site, address: string): Found {
   const path = tidy(address);
   const page = site.pages.find((p) => p.path === path);
   if (page) {
     const { title, description, sections } = page;
-    const content = sections.map((s) => <AnySection key={s.key} s={s} site={site} />);
+    const content = (
+      <>
+        {!sections.some((s) => titled.has(s.type)) && <h1 className="hidden-text">{title}</h1>}
+        {sections.map((s) => (
+          <AnySection key={s.key} s={s} site={site} />
+        ))}
+      </>
+    );
     return { title, description, content };
   }
   const story = site.stories.find((s) => s.path === path);
@@ -71,5 +175,6 @@ export function Page({ site, path }: { site: Site; path: string }) {
   }, [whole, description]);
 
   if (site.status === 'back-soon') return <BackSoon site={site} />;
+  if (site.status === 'private') return <PrivatePage site={site} />;
   return <Frame site={site}>{content}</Frame>;
 }

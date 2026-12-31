@@ -83,7 +83,7 @@ function useMessage(message: Message | undefined, onGone: () => void) {
       message.place === 'spam'
         ? move('inbox', 'Moved to your inbox')
         : move('spam', 'Moved to spam. It is deleted after 30 days.'),
-    replied: () => set(id, { replied: !message.replied }),
+    replied: () => set(id, { replied: !message.replied, repliedOn: today() }),
     remove: () => {
       const { messages, trash } = getState();
       const gone = { id: newId(), when: today(), name, what: 'Message', message };
@@ -231,6 +231,12 @@ function Body({ message: m }: { message: Message }) {
           <span className="small">{timeText(m.when)}</span>
         </span>
       </div>
+      {m.replied && m.repliedOn && (
+        <span className="small">
+          You marked this as replied on{' '}
+          {new Date(m.repliedOn).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}.
+        </span>
+      )}
       <div className="flex max-w-[620px] flex-col gap-3 text-base leading-[26px]">
         {m.text.map((p) => (
           <p key={p} className="text-ink">
