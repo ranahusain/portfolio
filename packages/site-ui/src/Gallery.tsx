@@ -4,7 +4,12 @@ import { flushSync } from 'react-dom';
 import { Anchor, Photo } from './parts.tsx';
 import { Section } from './Section.tsx';
 
-const arrows = { back: 'M15 5L8 12L15 19', next: 'M9 5L16 12L9 19', close: 'M6 6L18 18M18 6L6 18' };
+const arrows = {
+  back: 'M15 5L8 12L15 19',
+  next: 'M9 5L16 12L9 19',
+  close: 'M6 6L18 18M18 6L6 18',
+  left: 'M20 12H5M11 6L5 12L11 18',
+};
 const Icon = ({ name }: { name: keyof typeof arrows }) => (
   <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
     <path d={arrows[name]} />
@@ -200,8 +205,8 @@ export function Album({ album, next }: { album: SiteAlbum; next: SiteAlbum | und
   const { place, viewer } = useViewer(album.photos);
   return (
     <Section look={{ background: 'paper' }} name="album">
-      <Anchor href="/gallery" className="album-back t-label">
-        <Icon name="back" />
+      <Anchor href="/gallery" className="album-back">
+        <Icon name="left" />
         Gallery
       </Anchor>
       <h1 className="t-h1">{album.name}</h1>
