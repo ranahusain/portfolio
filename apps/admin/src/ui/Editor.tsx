@@ -292,9 +292,47 @@ export function ItemStatus({ item }: { item: Item }) {
 }
 
 /** Status and saving on the left, and what you can do with the item on the right. */
-export function ItemBar({ item, back }: { item: Item; back: string }) {
+export function ItemButtons({
+  item,
+  back,
+  boxed = false,
+}: {
+  item: Item;
+  back: string;
+  boxed?: boolean;
+}) {
   const { canUndo } = useStore();
   const act = useActions();
+  return (
+    <div className={`flex ${boxed ? 'gap-2' : 'gap-1'}`}>
+      <IconButton boxed={boxed} icon={Undo2} name="Undo" disabled={!canUndo} onClick={undo} />
+      <IconButton boxed={boxed} icon={Copy} name="Make a copy" onClick={() => act.copy(item)} />
+      <IconButton
+        boxed={boxed}
+        icon={item.hidden ? EyeOff : Eye}
+        name={item.hidden ? 'Show on the website' : 'Hide from the website'}
+        onClick={() => act.hide([item], !item.hidden)}
+      />
+      <IconButton
+        boxed={boxed}
+        icon={Trash2}
+        name="Move to trash"
+        onClick={() => act.remove([item], back)}
+      />
+    </div>
+  );
+}
+
+/** `children` take the place of the small buttons. */
+export function ItemBar({
+  item,
+  back,
+  children,
+}: {
+  item: Item;
+  back: string;
+  children?: ReactNode;
+}) {
   const phone = usePhone();
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -302,18 +340,7 @@ export function ItemBar({ item, back }: { item: Item; back: string }) {
         <ItemStatus item={item} />
         <Saved />
       </div>
-      {!phone && (
-        <div className="flex gap-1">
-          <IconButton icon={Undo2} name="Undo" disabled={!canUndo} onClick={undo} />
-          <IconButton icon={Copy} name="Make a copy" onClick={() => act.copy(item)} />
-          <IconButton
-            icon={item.hidden ? EyeOff : Eye}
-            name={item.hidden ? 'Show on the website' : 'Hide from the website'}
-            onClick={() => act.hide([item], !item.hidden)}
-          />
-          <IconButton icon={Trash2} name="Move to trash" onClick={() => act.remove([item], back)} />
-        </div>
-      )}
+      {children ?? (!phone && <ItemButtons item={item} back={back} />)}
     </div>
   );
 }

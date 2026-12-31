@@ -14,7 +14,7 @@ import { exampleMessages, exampleTrash } from './examples.ts';
 import { fromSite } from './fromSite.ts';
 import { forget, keep, readKept } from './keep.ts';
 import { at, put, same } from './paths.ts';
-import type { Item, State, Trashed } from './types.ts';
+import type { Item, Media, State, Trashed, Version } from './types.ts';
 
 type Extra = {
   loading: 'loading' | 'ready' | 'failed';
@@ -178,6 +178,7 @@ async function begin() {
     future = [];
     tidy();
     publishDue();
+    dailyBackup();
     setExtra({ loading: 'ready' });
   } catch {
     setExtra({ loading: 'failed' });
@@ -216,6 +217,47 @@ export async function startOver() {
   clearTimeout(timer);
   await forget();
   await begin();
+}
+
+/* Backups and versions ---------------------------------------------------- */
+
+export function makeBackup() {
+  const made = { id: newId(), when: today(), items: state.draft };
+  change({ backups: [made, ...state.backups].slice(0, 30) });
+}
+/** One backup for each day this admin is opened. */
+function dailyBackup() {
+  const last = state.backups[0]?.when ?? '';
+  if (last.slice(0, 10) < today().slice(0, 10)) makeBackup();
+}
+/** Puts a backup in the draft. Visitors see it after publishing. */
+export function putBack(items: Item[], media: Media[] = []) {
+  makeBackup();
+  const known = new Set(state.media.map((m) => m.id));
+  change({ draft: items, media: [...state.media, ...media.filter((m) => !known.has(m.id))] });
+}
+/** An old version goes online again. What you were still working on stays in the draft. */
+export function bringBack({ number, items }: Version) {
+  const { live, draft } = state;
+  const old = new Map(items.map((i) => [i.id, i]));
+  const online = new Map(live.map((i) => [i.id, i]));
+  const mine = new Set(compare(draft, live).map((c) => c.id));
+  const kept = draft.flatMap((i) => {
+    if (mine.has(i.id)) return [i];
+    return old.get(i.id) ?? [];
+  });
+  const here = new Set(draft.map((i) => i.id));
+  const again = items.filter((i) => !here.has(i.id) && !online.has(i.id));
+  const next = (state.versions[0]?.number ?? 0) + 1;
+  const note = `Version ${number} came back`;
+  change({
+    live: items,
+    draft: [...kept, ...again],
+    versions: [{ id: newId(), number: next, when: today(), note, items }, ...state.versions].slice(
+      0,
+      20,
+    ),
+  });
 }
 
 /* Items ------------------------------------------------------------------- */
@@ -366,7 +408,7 @@ export type Change = {
 };
 const listOf = (i: Item) => `order:${i.kind}:${i.parent_id ?? ''}`;
 
-function compare(draft: Item[], live: Item[]): Change[] {
+export function compare(draft: Item[], live: Item[]): Change[] {
   const before = new Map(live.map((i) => [i.id, i]));
   const after = new Map(draft.map((i) => [i.id, i]));
   const changes: Change[] = [];

@@ -15,6 +15,7 @@ import {
   TextField,
   Tick,
   Toggle,
+  usePhone,
   useToast,
 } from '@portfolio/admin-ui';
 import { dateOrder, noteAt } from '@portfolio/content';
@@ -279,6 +280,7 @@ export function Experience() {
   const go = useNavigate();
   const create = useCreate();
   const toast = useToast();
+  const phone = usePhone();
   const [tab, setTab] = useTab<'role' | 'section'>('role');
   const [text, setText] = useState('');
   const [several, setSeveral] = useState(false);
@@ -307,6 +309,7 @@ export function Experience() {
         </span>
       )}
       {r.hidden && <Icon of={EyeOff} size={18} />}
+      {!phone && <ItemMore item={r as Item} back="/experience" name={r.data.title || 'New role'} />}
     </Row>
   );
   const rows = (
@@ -343,6 +346,18 @@ export function Experience() {
     <Editor
       title="Experience"
       open={Boolean(id)}
+      right={
+        section && (
+          <Segments
+            name="Order on the website"
+            options={[
+              ['newest', 'Newest first'],
+              ['mine', 'My order'],
+            ]}
+            {...bind(section as Item).pick<'mine' | 'newest'>('order')}
+          />
+        )
+      }
       back="/experience"
       phoneTitle={role?.data.title || 'New role'}
       phoneRight={
@@ -352,10 +367,12 @@ export function Experience() {
       }
       list={
         <>
-          <Button look="main" icon={Plus} wide onClick={() => create('role')}>
-            Add a role
-          </Button>
-          {finder}
+          <div className="flex gap-2">
+            <div className="min-w-0 flex-1">{finder}</div>
+            <Button look="main" icon={Plus} onClick={() => create('role')}>
+              Add
+            </Button>
+          </div>
           {several ? choosing : rows}
           {!several && (
             <Button look="quiet" icon={ListChecks} onClick={() => setSeveral(true)}>

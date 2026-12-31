@@ -1097,3 +1097,13 @@ dialog::backdrop {
   border: 0;
   transform-origin: 0 0;
 }
+
+/* The dark look turns every light around. Pictures, colour samples and previews are turned back. */
+[data-dark-admin] {
+  background: var(--color-paper);
+  filter: invert(0.9) hue-rotate(180deg);
+}
+[data-dark-admin]
+  :is(img, iframe, canvas, video, [style*="background"]):not([style*="background"] *) {
+  filter: invert(1) hue-rotate(180deg);
+}

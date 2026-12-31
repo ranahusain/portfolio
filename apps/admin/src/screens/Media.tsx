@@ -329,7 +329,7 @@ function Details({ media, onGone }: { media: File; onGone: () => void }) {
       <div>
         {line('Size', sizeText(media.bytes))}
         {picture && line('Dimensions', `${sides(media)} px`)}
-        {line('Added', dayText(media.added))}
+        {line('Added', media.added ? dayText(media.added) : 'With the first version')}
         <Line text="Used in">
           <span className="flex flex-col items-end">
             {places.length ? (
@@ -569,7 +569,9 @@ export function MediaScreen() {
     <Panel>
       <div className="flex items-baseline justify-between gap-3">
         <span className="font-medium">Storage</span>
-        <span className="small">{sizeText(used)} of 5 GB used</span>
+        <span className="small">
+          {used ? `${sizeText(used)} added here, of 5 GB` : '5 GB in total'}
+        </span>
       </div>
       <Progress done={Math.max(1, (used / 5e9) * 100)} name="Storage used" />
       <TextButton className="self-start" onClick={() => setShow('unused')}>

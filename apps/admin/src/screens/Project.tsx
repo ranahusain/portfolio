@@ -39,7 +39,7 @@ import {
 } from '../store/store.ts';
 import type { Item } from '../store/types.ts';
 import { answers } from '../ui/checkLink.ts';
-import { Editor, ItemBar, ItemFoot, ItemMore } from '../ui/Editor.tsx';
+import { Editor, ItemBar, ItemButtons, ItemFoot, ItemMore } from '../ui/Editor.tsx';
 import {
   type Bound,
   bind,
@@ -581,13 +581,15 @@ export function ProjectScreen() {
     <Editor
       title={name}
       back="/projects"
+      right={<ItemButtons item={item as Item} back="/projects" boxed />}
       phoneRight={<ItemMore item={item as Item} back="/projects" name={name} />}
       form={
         <>
-          <ItemBar item={item as Item} back="/projects" />
-          <Link to={`/projects/${item.id}/case-study`} className="link self-start">
-            {story ? 'Edit case study' : 'Write a case study'}
-          </Link>
+          <ItemBar item={item as Item} back="/projects">
+            <Link to={`/projects/${item.id}/case-study`} className="link">
+              {story ? 'Edit case study' : 'Write a case study'}
+            </Link>
+          </ItemBar>
           {parts(item).map((p) => {
             const on = open.includes(p.name);
             return (
