@@ -850,6 +850,9 @@
     gap: 16px;
     padding-top: 0;
   }
+  .how-line {
+    margin-top: 23px;
+  }
   .how-steps {
     gap: 32px;
   }
@@ -1032,6 +1035,7 @@
   }
   .timeline ol {
     columns: 2;
+    margin-bottom: -24px;
     column-gap: 36px;
   }
   .timeline li {
@@ -1217,6 +1221,9 @@
   .about-text {
     gap: 24px;
   }
+  .timeline ol {
+    margin-bottom: 0;
+  }
   .how-line {
     margin-top: 28px;
   }
@@ -1264,6 +1271,9 @@
   }
   .project-main .project-text {
     gap: 20px;
+  }
+  .project-text.project-text > .project-links:not(:has(.button)) {
+    margin-top: -10px;
   }
   .project-main .project-links {
     width: 100%;
