@@ -695,6 +695,13 @@ html:has(.viewer[open]) {
   .albums .place-box {
     --h: 280px;
   }
+  .album .t-lead,
+  .album .t-lead + .t-small,
+  .album h1 + .t-small,
+  .album-photos,
+  .album-next {
+    margin-top: 40px;
+  }
   .album {
     --top: 30px;
     --bottom: 80px;
