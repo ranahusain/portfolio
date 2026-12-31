@@ -65,7 +65,8 @@ export function review<K extends Kind>(kind: K, data: z.infer<(typeof schemas)[K
     if (note.limit && length > note.limit) {
       found.push({ path, problem: 'too-long', stops: false, length, limit: note.limit });
     }
-    if (/\[[^\]]+\]/.test(value) && !path.endsWith('.code')) {
+    // Words before an address in (round brackets) are a link, not a note to fill in.
+    if (/\[[^\]]+\](?!\()/.test(value) && !path.endsWith('.code')) {
       found.push({ path, problem: 'brackets', stops: true });
     }
   });
@@ -79,6 +80,15 @@ export function pointers(kind: Kind, data: unknown): Pointer[] {
     if (note.points && value) {
       found.push({ path, id: (value as { item: string }).item, kinds: note.points });
     }
+  });
+  return found;
+}
+
+/** The rules of one field, such as its letter limit. */
+export function noteAt(kind: Kind, data: unknown, at: string): FieldNote {
+  let found: FieldNote = {};
+  walk(schemas[kind], data, '', (_, note, path) => {
+    if (path === at) found = note;
   });
   return found;
 }

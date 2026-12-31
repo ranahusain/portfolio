@@ -4,7 +4,7 @@ import { ContactForm } from './ContactForm.tsx';
 import { Collage } from './Gallery.tsx';
 import { Albums, AllProjects } from './Lists.tsx';
 import { Project, ProjectPair } from './Project.tsx';
-import { Anchor, Button, Photo, TextLink } from './parts.tsx';
+import { Anchor, Button, Photo, TextLink, Words } from './parts.tsx';
 import { Section } from './Section.tsx';
 import { Skills } from './Skills.tsx';
 import { Timeline } from './Timeline.tsx';
@@ -48,11 +48,9 @@ function About({ s }: { s: Of<'about'> }) {
     <Section look={s} name="about">
       <h2 className="t-h1">{s.heading}</h2>
       <div className="about-text">
-        {s.lead && <p className="t-lead">{s.lead}</p>}
+        {s.lead && <Words className="t-lead" text={s.lead} />}
         {s.paragraphs.map((p) => (
-          <p key={p} className="soft">
-            {p}
-          </p>
+          <Words key={p} className="soft" text={p} />
         ))}
         {s.facts.length > 0 && (
           <dl className="about-facts">
@@ -119,7 +117,7 @@ function Experience({ s }: { s: Of<'experience'> }) {
               <p className="accent">{r.where}</p>
             </div>
             <p className="soft role-dates">{r.dates}</p>
-            <p className="soft role-text">{r.description}</p>
+            <Words className="soft role-text" text={r.description} />
           </li>
         ))}
       </ol>

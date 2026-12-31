@@ -1,4 +1,4 @@
-import type { Go, Picture } from '@portfolio/content';
+import { type Go, type Picture, readParts, type Word } from '@portfolio/content';
 import type { CSSProperties, ReactNode } from 'react';
 
 /** The parts that every section uses. */
@@ -82,3 +82,41 @@ export function Titled({ title, text }: { title: string; text: string }) {
 
 export const joined = (words: string[]) =>
   words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')}, and ${words.at(-1)}`;
+
+const inline = (words: Word[]): ReactNode =>
+  words.map((w, i) => {
+    const key = `${i}`;
+    if (w.is === 'text') return w.text;
+    if (w.is === 'bold') return <strong key={key}>{inline(w.words)}</strong>;
+    if (w.is === 'italic') return <em key={key}>{inline(w.words)}</em>;
+    return (
+      <Anchor key={key} href={w.href} className="text-link">
+        {inline(w.words)}
+      </Anchor>
+    );
+  });
+
+/** Text that may hold bold, italic, links and lists. One plain line is one paragraph, as before. */
+export function Words({ text, className }: { text: string; className?: string }) {
+  const parts = readParts(text);
+  const [first] = parts;
+  if (parts.length === 1 && first?.is === 'text' && first.lines.length === 1) {
+    return <p className={className}>{inline(first.lines[0] ?? [])}</p>;
+  }
+  return (
+    <div className={className}>
+      {parts.map((p, i) => {
+        const key = `${i}`;
+        const lines = p.lines.map((l, n) => ({ key: `${n}`, words: inline(l) }));
+        if (p.is === 'text') return lines.map((l) => <p key={key + l.key}>{l.words}</p>);
+        return (
+          <ul key={key} className="words-list">
+            {lines.map((l) => (
+              <li key={l.key}>{l.words}</li>
+            ))}
+          </ul>
+        );
+      })}
+    </div>
+  );
+}

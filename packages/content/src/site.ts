@@ -322,7 +322,7 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
                 };
               }),
           }))
-          .filter((g) => preview || g.awards.length);
+          .filter((g) => g.awards.length);
         if (!highlight && !groups.length) return null;
         return { ...look, type: s.type, heading: s.heading, highlight, groups };
       }

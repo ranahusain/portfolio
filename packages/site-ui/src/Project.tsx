@@ -1,6 +1,6 @@
 import type { Shot, SiteProject, SiteSection } from '@portfolio/content';
 import type { CSSProperties } from 'react';
-import { Button, joined, Photo, TextLink, Titled } from './parts.tsx';
+import { Button, joined, Photo, TextLink, Titled, Words } from './parts.tsx';
 import { Section } from './Section.tsx';
 
 type Links = SiteProject['links'];
@@ -69,7 +69,9 @@ export function Project({ s }: { s: Extract<SiteSection, { type: 'project' }> })
         <div className="project-text">
           <h2 className="t-h1">{p.name}</h2>
           {p.summary && <p className="t-lead">{p.summary}</p>}
-          {p.description && <p className={`soft ${short ? 'not-phones' : ''}`}>{p.description}</p>}
+          {p.description && (
+            <Words className={`soft ${short ? 'not-phones' : ''}`} text={p.description} />
+          )}
           {short && <p className="soft only-phones">{p.phoneDescription}</p>}
           {p.part && !saysPart && <p className="t-small accent">{p.part}</p>}
           {(p.story || links.length > 0) && (
@@ -138,7 +140,7 @@ export function ProjectPair({ s }: { s: Extract<SiteSection, { type: 'project-pa
           )}
           <h2 className="t-h2">{p.name}</h2>
           {p.summary && <p className="t-lead">{p.summary}</p>}
-          {p.description && <p className="soft">{p.description}</p>}
+          {p.description && <Words className="soft" text={p.description} />}
           {p.tools.length > 0 && <p className="soft">Built with {joined(p.tools)}.</p>}
           {(p.story || p.links.length > 0) && (
             <div className="project-links">

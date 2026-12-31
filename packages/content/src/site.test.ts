@@ -51,5 +51,5 @@ test('missing facts are left out, and kept for a preview', () => {
   expect(plain.albums).toHaveLength(0);
   expect(preview.albums).toHaveLength(1);
   expect(JSON.stringify(plain)).not.toContain('Empty group');
-  expect(JSON.stringify(preview)).toContain('Empty group');
+  expect(JSON.stringify(preview)).not.toContain('Empty group');
 });

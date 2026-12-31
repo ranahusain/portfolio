@@ -83,3 +83,4 @@ export const button = z.strictObject({
   look: oneOf('main', 'second'),
   hidden: off,
 });
+export type Tone = z.infer<typeof tone>;

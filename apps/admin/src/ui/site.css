@@ -1,0 +1,41 @@
+/* What the website looks like, for the pages drawn inside a preview. */
+@import "@fontsource/hedvig-letters-serif/400.css";
+@import "@fontsource-variable/instrument-sans/index.css";
+@import "tailwindcss";
+@import "@portfolio/site-ui/tokens.css";
+@import "@portfolio/site-ui/site.css" layer(components);
+@import "@portfolio/site-ui/sections.css" layer(components);
+@import "@portfolio/site-ui/pages.css" layer(components);
+@import "@portfolio/site-ui/movement.css" layer(components);
+@source "../../../../packages/site-ui";
+
+[data-look-here] {
+  outline: 3px solid #2c6bb3;
+  outline-offset: 6px;
+  border-radius: 4px;
+}
+.look-section {
+  outline: 3px solid #2c6bb3;
+  outline-offset: -3px;
+}
+.empty-part {
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+  border: 2px dashed #b4c4a4;
+  padding: 40px;
+  text-align: center;
+}
+.menu[open] {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+}
+.trial-bar {
+  display: block;
+  background: var(--color-forest);
+  padding: 14px 20px;
+  color: #f4f6ee;
+  text-align: center;
+  text-decoration: underline;
+}

@@ -1,0 +1,62 @@
+import type { Content, Kind, MediaRow, Row } from '@portfolio/content';
+
+export type Item<K extends Kind = Kind> = Omit<Row, 'kind' | 'data'> & {
+  kind: K;
+  data: Content<K>;
+};
+export type Media = MediaRow & {
+  name: string;
+  type: 'photo' | 'screenshot' | 'file';
+  bytes: number;
+  added: string;
+};
+export type Message = {
+  id: string;
+  name: string;
+  email: string;
+  text: string[];
+  when: string;
+  label: string;
+  unread: boolean;
+  saved: boolean;
+  replied: boolean;
+  place: 'inbox' | 'archive' | 'spam';
+  note: string;
+};
+export type Trashed = {
+  id: string;
+  when: string;
+  name: string;
+  what: string;
+  /** The deleted item, and everything that was inside it. */
+  items?: Item[];
+  message?: Message;
+  media?: Media;
+};
+export type Version = { id: string; number: number; when: string; note: string; items: Item[] };
+export type Resume = { id: string; name: string; file: string; added: string; pages: string };
+export type Backup = { id: string; when: string; items: Item[] };
+
+/** Everything that is kept in this browser. */
+export type State = {
+  /** What you are editing. */
+  draft: Item[];
+  /** What visitors see. In the trial, only the preview knows about it. */
+  live: Item[];
+  media: Media[];
+  messages: Message[];
+  trash: Trashed[];
+  versions: Version[];
+  backups: Backup[];
+  resumes: Resume[];
+  /** Items that go live later: id and time. */
+  schedule: Record<string, string>;
+  /** Old addresses that lead to a new one. */
+  moved: { id: string; from: string; to: string }[];
+  /** Private notes about items. They never go to the website. */
+  notes: Record<string, string>;
+  /** When an item was last changed here. */
+  edited: Record<string, string>;
+  /** Small choices of the admin itself. */
+  prefs: Record<string, string | boolean>;
+};
