@@ -1,0 +1,32 @@
+/** Every kind of content the admin can edit. Each one gets its own schema in step 4. */
+export const kinds = [
+  'page',
+  'section',
+  'hero',
+  'about',
+  'step',
+  'project',
+  'project-type',
+  'tool',
+  'case-study',
+  'skill-layer',
+  'language',
+  'role',
+  'milestone',
+  'award',
+  'award-group',
+  'album',
+  'photo',
+  'contact',
+  'form',
+  'header',
+  'footer',
+  'social-link',
+  'announcement',
+  'theme',
+  'movement',
+  'sharing',
+  'settings',
+] as const;
+
+export type Kind = (typeof kinds)[number];

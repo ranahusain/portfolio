@@ -1,0 +1,8 @@
+@import "tailwindcss";
+@import "@portfolio/site-ui/tokens.css";
+@source "../../../packages";
+
+body {
+  background: var(--color-paper);
+  color: var(--color-body);
+}

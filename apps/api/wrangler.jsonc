@@ -1,0 +1,23 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // Without --env this is the version on your own computer. It is never put online.
+  "name": "portfolio-local",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "../../dist", "binding": "ASSETS" },
+  "vars": { "APP_VERSION": "local" },
+  "kv_namespaces": [{ "binding": "PAGES" }],
+  "env": {
+    "test": {
+      "name": "portfolio-test",
+      "vars": { "APP_VERSION": "test" },
+      "kv_namespaces": [{ "binding": "PAGES" }]
+    },
+    "live": {
+      "name": "portfolio",
+      "vars": { "APP_VERSION": "live" },
+      "kv_namespaces": [{ "binding": "PAGES" }]
+    }
+  }
+}

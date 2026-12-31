@@ -1,0 +1,51 @@
+{
+  "name": "portfolio",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run build && wrangler dev --config apps/api/wrangler.jsonc",
+    "dev:site": "vite apps/site",
+    "dev:admin": "vite apps/admin",
+    "build": "vite build apps/site && vite build apps/admin",
+    "format": "biome check --write",
+    "lint": "biome check",
+    "types": "wrangler types apps/api/worker-configuration.d.ts --config apps/api/wrangler.jsonc",
+    "typecheck": "npm run types && tsc -p tsconfig.json && tsc -p apps/api/tsconfig.json",
+    "test": "vitest run",
+    "smoke": "node scripts/smoke.mjs",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run smoke",
+    "deploy:test": "npm run build && wrangler deploy --config apps/api/wrangler.jsonc --env test",
+    "deploy:live": "npm run build && wrangler deploy --config apps/api/wrangler.jsonc --env live"
+  },
+  "dependencies": {
+    "express": "5.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/express": "5.0.6",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@types/supertest": "7.2.1",
+    "@vitejs/plugin-react": "6.4.0",
+    "supertest": "7.3.2",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0"
+  },
+  "overrides": {
+    "ws": "8.23.4"
+  }
+}

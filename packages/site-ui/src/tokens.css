@@ -1,0 +1,19 @@
+/* Colours from the design system. The Theme screen will change these later. */
+@theme {
+  --color-paper: #fbfaf6;
+  --color-white: #ffffff;
+  --color-mist: #eef1e8;
+  --color-sage-light: #dde5d1;
+  --color-stone: #e9e2d3;
+  --color-sage: #b4c4a4;
+  --color-moss: #4f6e4b;
+  --color-forest: #1f4431;
+  --color-deep: #15301f;
+  --color-pollen: #e9c25a;
+  --color-ink: #17251d;
+  --color-body: #46544a;
+  --color-on-dark: #f4f6ee;
+  --color-on-dark-soft: #c6d3be;
+  --color-line-soft: #d5dccb;
+  --color-line-dark: #3e6350;
+}
