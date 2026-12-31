@@ -30,6 +30,10 @@ Needs Node 24.
 | `db`                | Database migrations                                   |
 | `scripts`           | Small tools                                           |
 
+## Admin
+
+All screens are built. For now they are a trial: changes stay in the browser and nothing is sent or published. `/admin/all-screens` lists every screen.
+
 ## Versions
 
 A push to `main` runs the checks and updates the test version. The live version is updated by hand, from the Actions tab.
