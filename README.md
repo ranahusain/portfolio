@@ -12,6 +12,7 @@ Needs Node 24.
 | ------------------- | ----------------------------------------------------------------- |
 | `npm ci`            | Installs everything                                               |
 | `npm run dev`       | Builds the pages and runs the whole site on http://localhost:8787 |
+| `npm run dev:test`  | The whole website with the test content. Needs the local key file |
 | `npm run dev:site`  | Website only, reloads as you type                                 |
 | `npm run dev:admin` | Admin only, reloads as you type                                   |
 | `npm run check`     | Every check that GitHub runs                                      |

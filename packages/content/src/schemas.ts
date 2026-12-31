@@ -207,7 +207,15 @@ const section = z.discriminatedUnion('type', [
 const base = { hidden: off, background: tone.default('paper') };
 const block = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('heading'), heading: mustText(70), lead: text(220), ...base }),
-  z.strictObject({ type: z.literal('text'), heading: text(70), text: mustText(1200), ...base }),
+  z.strictObject({
+    type: z.literal('text'),
+    heading: text(70),
+    // An empty line starts a new paragraph. The first one is larger.
+    text: mustText(1200),
+    note: text(120),
+    picture: picture.nullable().default(null),
+    ...base,
+  }),
   z.strictObject({
     type: z.literal('big-picture'),
     picture: picture.nullable().default(null),
@@ -229,7 +237,7 @@ const block = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('facts'),
     heading: text(70),
-    facts: list(titled(40, 140), 12),
+    facts: list(titled(40, 200), 12),
     ...base,
   }),
   z.strictObject({
@@ -254,8 +262,10 @@ const block = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('diagram'),
     heading: mustText(40),
+    intro: text(160),
     boxes: list(titled(30, 60), 7),
     layout: oneOf('row', 'column', 'circle'),
+    note: text(120),
     ...base,
   }),
   z.strictObject({
@@ -284,7 +294,12 @@ const block = z.discriminatedUnion('type', [
     address: must(video),
     ...base,
   }),
-  z.strictObject({ type: z.literal('buttons'), buttons: list(button, 3), ...base }),
+  z.strictObject({
+    type: z.literal('buttons'),
+    heading: text(40),
+    buttons: list(button, 3),
+    ...base,
+  }),
   z.strictObject({
     type: z.literal('next-project'),
     project: ref('project').nullable().default(null),
@@ -341,6 +356,8 @@ export const schemas = {
     name: mustText(40),
     summary: mustText(90),
     description: text(260),
+    // A shorter text for phones, which also hides the details and steps there.
+    phoneDescription: text(260),
     type: must(ref('project-type').nullable().default(null)),
     start: wantedDate,
     end: z
@@ -357,6 +374,7 @@ export const schemas = {
     video,
     details: list(titled(40, 160), 12),
     showSteps: off,
+    stepsHeading: text(40),
     steps: list(titled(24, 110), 7),
     tools: list(ref('tool'), 40),
     links: list(

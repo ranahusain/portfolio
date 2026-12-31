@@ -11,6 +11,7 @@
   ],
   "scripts": {
     "dev": "npm run build && wrangler dev --config apps/api/wrangler.jsonc",
+    "dev:test": "npm run build && wrangler dev --config apps/api/wrangler.jsonc --env test",
     "dev:site": "vite apps/site",
     "dev:admin": "vite apps/admin",
     "build": "vite build apps/site && vite build apps/admin",
@@ -26,9 +27,12 @@
     "deploy:live": "npm run build && wrangler deploy --config apps/api/wrangler.jsonc --env live"
   },
   "dependencies": {
+    "@fontsource-variable/instrument-sans": "6.0.1",
+    "@fontsource/hedvig-letters-serif": "6.0.1",
     "express": "5.3.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "three": "0.188.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
@@ -39,7 +43,9 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@types/supertest": "7.2.1",
+    "@types/three": "0.188.0",
     "@vitejs/plugin-react": "6.4.0",
+    "sharp": "0.35.5",
     "supertest": "7.3.2",
     "tailwindcss": "4.3.5",
     "typescript": "7.1.2",

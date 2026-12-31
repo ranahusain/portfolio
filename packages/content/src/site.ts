@@ -1,0 +1,468 @@
+import type { z } from 'zod';
+import { dateOrder, dateText, rangeText } from './dates.ts';
+import type { Link } from './fields.ts';
+import type { Kind } from './kinds.ts';
+import { type Block, type Content, schemas } from './schemas.ts';
+
+/** A saved item. The database gives these, and so do the tests. */
+export type Row = {
+  id: string;
+  kind: string;
+  parent_id: string | null;
+  slug: string | null;
+  position: number;
+  hidden: boolean;
+  data: unknown;
+};
+export type MediaRow = {
+  id: string;
+  description: string;
+  width: number;
+  height: number;
+  focus_x: number;
+  focus_y: number;
+  path: string;
+  sizes: { width: number; path: string }[];
+};
+
+export type Picture = {
+  src: string;
+  srcSet: string;
+  width: number;
+  height: number;
+  alt: string;
+  focus: string;
+};
+export type Shot = Picture & { illustration: boolean };
+export type Go = { text: string; href: string; look: 'main' | 'second' };
+/** A place for a photo. Without a picture it is only drawn in a preview. */
+export type Slot = { picture: Picture | null; caption: string };
+
+type Options = {
+  /** Where the photos are, such as "/photos/". */
+  photos: string;
+  /** The address of the main resume. Without one, every resume button disappears. */
+  resume?: string | null;
+  /** Keeps empty places for photos and empty groups, to see the whole design. */
+  preview?: boolean;
+};
+
+const albumTypes = {
+  hosting: 'Hosting',
+  'tech-event': 'Tech event',
+  competition: 'Competition',
+  society: 'Society',
+  team: 'Team',
+  other: 'Other',
+};
+const given = <T>(value: T | null | undefined): value is T => value !== null && value !== undefined;
+
+/**
+ * Turns saved items into what visitors may see: links have addresses, hidden parts are gone, and
+ * so are facts that are still missing. Nothing else leaves the server.
+ */
+export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
+  const { photos, resume = null, preview = false } = options;
+
+  type Item<K extends Kind> = Content<K> & { id: string; slug: string; parent: string | null };
+  const byKind = new Map<string, unknown[]>();
+  for (const row of [...rows].sort((a, b) => a.position - b.position)) {
+    if (row.hidden || !(row.kind in schemas)) continue;
+    const read = (schemas[row.kind as Kind] as z.ZodType).safeParse(row.data);
+    if (!read.success) continue;
+    const { id, slug, parent_id: parent } = row;
+    const item = { ...(read.data as object), id, slug: slug ?? '', parent };
+    byKind.set(row.kind, [...(byKind.get(row.kind) ?? []), item]);
+  }
+  const all = <K extends Kind>(kind: K) => (byKind.get(kind) ?? []) as Item<K>[];
+  const one = <K extends Kind>(kind: K): Content<K> =>
+    all(kind)[0] ?? ((schemas[kind] as z.ZodType).parse({}) as Content<K>);
+  const get = <K extends Kind>(kind: K, ref: { item: string } | null | undefined) =>
+    all(kind).find((item) => item.id === ref?.item);
+
+  /* Pictures */
+
+  const files = new Map(media.map((m) => [m.id, m]));
+  const picture = (file: { media: string } | null | undefined): Picture | null => {
+    const m = file && files.get(file.media);
+    if (!m) return null;
+    return {
+      src: photos + m.path,
+      srcSet: m.sizes.map((s) => `${photos}${s.path} ${s.width}w`).join(', '),
+      width: m.width,
+      height: m.height,
+      alt: m.description,
+      focus: `${m.focus_x * 100}% ${m.focus_y * 100}%`,
+    };
+  };
+  const shot = (from: { file: { media: string }; illustration: boolean } | null): Shot | null => {
+    const found = picture(from?.file);
+    return found && { ...found, illustration: Boolean(from?.illustration) };
+  };
+
+  /* Addresses */
+
+  const pagePath = (page: Item<'page'>) => (page.use === 'home' ? '/' : `/${page.slug}`);
+  const sectionPath = (section: Item<'section'>) => {
+    const page = get('page', section.parent ? { item: section.parent } : null);
+    return page && pagePath(page) + (section.linkName ? `#${section.linkName}` : '');
+  };
+  const story = (project: Item<'project'>) =>
+    all('case-study').find((s) => s.parent === project.id && s.blocks.some((b) => !b.hidden));
+  /** Its own page, or else the part of the site that shows it. */
+  const projectPath = (project: Item<'project'>) => {
+    if (project.slug && story(project)) return `/projects/${project.slug}`;
+    const shown = all('section').find(
+      (s) =>
+        (s.type === 'project' && s.project.item === project.id) ||
+        (s.type === 'project-pair' && s.projects.some((p) => p.item === project.id)),
+    );
+    return shown && sectionPath(shown);
+  };
+  const address = (link: Link | null | undefined): string | null => {
+    switch (link?.to) {
+      case 'page': {
+        const page = get('page', link.page);
+        return page ? pagePath(page) : null;
+      }
+      case 'section': {
+        const section = get('section', link.section);
+        return (section && sectionPath(section)) ?? null;
+      }
+      case 'project': {
+        const project = get('project', link.project);
+        return (project && projectPath(project)) ?? null;
+      }
+      case 'file':
+        return link.file === 'main-resume' ? resume : (picture(link.file)?.src ?? null);
+      case 'email':
+        return `mailto:${link.address}`;
+      case 'web':
+        return link.address;
+      default:
+        return null;
+    }
+  };
+  type Button = { text: string; link: Link | null; look?: 'main' | 'second'; hidden?: boolean };
+  const go = (b: Button | null | undefined): Go | null => {
+    const href = b && !b.hidden ? address(b.link) : null;
+    return b && href ? { text: b.text, href, look: b.look ?? 'second' } : null;
+  };
+  const goes = (list: Button[]) => list.map(go).filter(given);
+
+  /* Projects */
+
+  const toolNames = (refs: { item: string }[]) =>
+    refs.map((ref) => get('tool', ref)?.name).filter(given);
+  const project = (p: Item<'project'>) => {
+    const links = p.links
+      .map((l) => ({ use: l.use, text: l.name, href: l.hidden ? null : address(l.link) }))
+      .filter((l): l is typeof l & { href: string } => Boolean(l.href));
+    return {
+      id: p.id,
+      name: p.name,
+      summary: p.summary,
+      description: p.description,
+      phoneDescription: p.phoneDescription,
+      part: p.part,
+      layout: p.layout,
+      colour: p.colour,
+      type: get('project-type', p.type)?.name ?? '',
+      screenshot: shot(p.screenshot),
+      phoneScreenshot: shot(p.phoneScreenshot),
+      pictures: p.pictures.map(shot).filter(given),
+      details: p.details,
+      stepsHeading: p.stepsHeading,
+      steps: p.showSteps ? p.steps : [],
+      tools: toolNames(p.tools),
+      links,
+      story: story(p) ? `/projects/${p.slug}` : null,
+      href: projectPath(p) ?? null,
+    };
+  };
+  const projects = all('project').map(project);
+  const projectOf = (ref: { item: string } | null) => projects.find((p) => p.id === ref?.item);
+
+  /* Gallery */
+
+  const slot = (photo: Item<'photo'> | undefined): Slot => ({
+    picture: picture(photo?.file),
+    caption: photo?.caption ?? '',
+  });
+  const shownSlots = (slots: Slot[]) => (preview ? slots : slots.filter((s) => s.picture));
+  const albums = all('album')
+    .map((a) => {
+      const inside = all('photo').filter((p) => p.parent === a.id);
+      const slots = shownSlots(inside.map(slot));
+      const cover = slot(get('photo', a.cover) ?? inside[0]);
+      const date = a.date
+        ? dateText({ year: Number(a.date.slice(0, 4)), month: Number(a.date.slice(5, 7)) })
+        : '';
+      return {
+        path: `/gallery/${a.slug}`,
+        name: a.name,
+        type: albumTypes[a.type],
+        story: a.story,
+        about: [date, a.place].filter(Boolean).join(', '),
+        cover: cover.picture,
+        photos: slots,
+      };
+    })
+    .filter((a) => preview || a.photos.length);
+
+  /* Sections */
+
+  const section = (s: Item<'section'>) => {
+    const { background, space, showOn } = s;
+    const look = { id: s.linkName, key: s.id, background, space, showOn };
+    switch (s.type) {
+      case 'hero': {
+        const h = one('hero');
+        return {
+          ...look,
+          type: s.type,
+          headline: h.headline,
+          intro: h.intro,
+          buttons: goes(h.buttons),
+          photo: h.layout === 'no-photo' ? null : picture(h.photo),
+          layout: h.layout,
+          corners: h.corners,
+          availability: h.availability.show ? h.availability.text : '',
+        };
+      }
+      case 'about': {
+        const a = one('about');
+        return {
+          ...look,
+          type: s.type,
+          heading: a.heading,
+          lead: a.lead,
+          paragraphs: a.paragraphs,
+          facts: a.showFacts ? a.facts : [],
+        };
+      }
+      case 'how-i-work': {
+        const steps = all('step').map(({ title, text, leaf }) => ({ title, text, leaf }));
+        return steps.length ? { ...look, type: s.type, heading: s.heading, steps } : null;
+      }
+      case 'projects-heading':
+        return { ...look, type: s.type, heading: s.heading, intro: s.intro };
+      case 'project': {
+        const shown = projectOf(s.project);
+        return shown ? { ...look, type: s.type, project: shown } : null;
+      }
+      case 'project-pair': {
+        const pair = s.projects.map(projectOf).filter(given);
+        return pair.length ? { ...look, type: s.type, projects: pair } : null;
+      }
+      case 'skills': {
+        const layers = all('skill-layer')
+          .map(({ id, name, colour, surface }) => ({
+            name,
+            colour,
+            surface,
+            tools: all('tool')
+              .filter((t) => t.parent === id)
+              .map((t) => t.name),
+          }))
+          .filter((l) => l.tools.length);
+        const languages = all('language').map((l) => l.name);
+        const { heading, intro } = s;
+        return layers.length ? { ...look, type: s.type, heading, intro, layers, languages } : null;
+      }
+      case 'experience': {
+        const roles = all('role').map((r) => ({
+          title: r.title,
+          where: [r.organisation, r.place].filter(Boolean).join(', '),
+          dates: rangeText(r.start, r.end),
+          order: r.start ? dateOrder(r.start) : Number.POSITIVE_INFINITY,
+          description: r.description,
+          type: r.type,
+        }));
+        if (s.order === 'newest') roles.sort((a, b) => b.order - a.order);
+        if (!roles.length) return null;
+        return {
+          ...look,
+          type: s.type,
+          heading: s.heading,
+          showFirst: s.showFirst,
+          roles: roles.map(({ order: _, ...role }) => role),
+        };
+      }
+      case 'timeline': {
+        // Without a date there is no place for it on the line.
+        const milestones = all('milestone')
+          .flatMap((m) => (m.date ? [{ ...m, date: m.date }] : []))
+          .filter((m) => s.display !== 'key-first' || m.key)
+          .sort((a, b) => dateOrder(a.date) - dateOrder(b.date))
+          .map((m) => ({
+            when: dateText(m.date),
+            short: dateText(m.date, 'short'),
+            title: m.title,
+            href: address(m.link),
+          }));
+        return milestones.length ? { ...look, type: s.type, heading: s.heading, milestones } : null;
+      }
+      case 'recognition': {
+        const { show, award, title, text, background: tone } = s.highlight;
+        const highlight = show && title ? { title, text, background: tone } : null;
+        const groups = all('award-group')
+          .map((g) => ({
+            name: g.name,
+            awards: all('award')
+              // The large card already tells about this one.
+              .filter((a) => a.parent === g.id && !(highlight && a.id === award?.item))
+              .map((a) => {
+                const dates = a.terms.length ? a.terms : [a.date].filter(given);
+                return {
+                  text: [a.title, a.result, a.by, ...dates.map((d) => dateText(d))]
+                    .filter(Boolean)
+                    .join(', '),
+                  href: address(a.link),
+                };
+              }),
+          }))
+          .filter((g) => preview || g.awards.length);
+        if (!highlight && !groups.length) return null;
+        return { ...look, type: s.type, heading: s.heading, highlight, groups };
+      }
+      case 'gallery': {
+        const { heading, intro, collage } = s;
+        const chosen = Array.from({ length: collage }, (_, i) => {
+          const ref = s.photos[i];
+          return slot(ref ? get('photo', ref) : undefined);
+        });
+        return { ...look, type: s.type, heading, intro, photos: shownSlots(chosen) };
+      }
+      case 'contact': {
+        const c = one('contact');
+        const form = one('form');
+        const places = c.details.flatMap((d) => {
+          const href = d.hidden ? null : address(d.link);
+          return href ? [{ name: d.name, href, to: d.link.to }] : [];
+        });
+        return {
+          ...look,
+          type: s.type,
+          heading: c.heading,
+          intro: c.intro,
+          place: c.place,
+          overlap: c.overlap,
+          links: places.filter((p) => p.to !== 'file'),
+          files: places.filter((p) => p.to === 'file'),
+          form: form.show
+            ? {
+                fields: form.fields,
+                button: form.button,
+                thanks: form.thanks,
+                failed: form.failed,
+              }
+            : null,
+        };
+      }
+      case 'all-projects':
+        return { ...look, type: s.type, heading: s.heading, intro: s.intro };
+      case 'albums':
+        return { ...look, type: s.type, heading: s.heading, intro: s.intro };
+      default:
+        // The 12 sections that can be added to any page come with the page editor.
+        return null;
+    }
+  };
+
+  const pages = all('page').map((page) => ({
+    path: page.use === 'not-found' ? '' : pagePath(page),
+    use: page.use,
+    title: page.searchTitle || page.name,
+    description: page.searchDescription,
+    sections: all('section')
+      .filter((s) => s.parent === page.id)
+      .map(section)
+      .filter(given),
+  }));
+
+  /* Case studies */
+
+  const block = (b: Block) => {
+    switch (b.type) {
+      case 'big-picture': {
+        const found = shot(b.picture);
+        return found && { ...b, picture: found };
+      }
+      case 'text':
+        return { ...b, picture: shot(b.picture) };
+      case 'two-pictures':
+      case 'phone-pictures': {
+        const found = b.pictures.map(shot).filter(given);
+        return found.length ? { ...b, pictures: found } : null;
+      }
+      case 'buttons': {
+        const found = goes(b.buttons);
+        return found.length ? { ...b, buttons: found } : null;
+      }
+      case 'next-project': {
+        const next = projectOf(b.project);
+        return next?.href ? { ...b, project: { name: next.name, href: next.href } } : null;
+      }
+      default:
+        return b;
+    }
+  };
+  const stories = all('project').flatMap((p) => {
+    const found = story(p);
+    if (!found || !p.slug) return [];
+    return {
+      path: `/projects/${p.slug}`,
+      name: p.name,
+      title: found.searchTitle || p.name,
+      description: found.searchDescription || p.summary,
+      blocks: found.blocks
+        .filter((b) => !b.hidden)
+        .map(block)
+        .filter(given),
+    };
+  });
+
+  /* Around every page */
+
+  const header = one('header');
+  const footer = one('footer');
+  const settings = one('settings');
+  const movement = one('movement');
+  const email = all('social-link').find((s) => s.link.to === 'email');
+  return {
+    name: settings.siteName,
+    status: settings.status,
+    backSoon: settings.backSoon,
+    notFound: { ...settings.notFound, button: go(settings.notFound.button) },
+    email: email ? address(email.link) : null,
+    resume,
+    header: {
+      name: header.name,
+      menu: header.menu.flatMap((m) => {
+        const href = m.hidden ? null : address(m.link);
+        return href ? [{ text: m.text, href }] : [];
+      }),
+      button: go(header.button),
+    },
+    footer: {
+      left: footer.left,
+      right: footer.right,
+      year: footer.year,
+      links: goes(footer.links),
+    },
+    movement,
+    pages,
+    projects,
+    stories,
+    albums,
+  };
+}
+
+export type Site = ReturnType<typeof buildSite>;
+export type SitePage = Site['pages'][number];
+export type SiteSection = SitePage['sections'][number];
+export type SiteProject = Site['projects'][number];
+export type SiteStory = Site['stories'][number];
+export type SiteBlock = SiteStory['blocks'][number];
+export type SiteAlbum = Site['albums'][number];

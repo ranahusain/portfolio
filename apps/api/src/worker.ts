@@ -1,31 +1,61 @@
 import { httpServerHandler } from 'cloudflare:node';
 import { env } from 'cloudflare:workers';
 import { createApp } from './app';
+import { readSite } from './site';
 
 const PORT = 3000;
-createApp({ version: env.APP_VERSION }).listen(PORT);
+createApp({
+  version: env.APP_VERSION,
+  ...(env.APP_VERSION !== 'live' && {
+    site: () => readSite((env as { DATABASE_URL?: string }).DATABASE_URL),
+  }),
+}).listen(PORT);
 const api = httpServerHandler({ port: PORT });
 
 const plain = { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' };
+const notFound = () => new Response('Page not found', { status: 404, headers: plain });
 
-/** Files in dist/ are served before this runs. Only the API and unknown addresses get here. */
+/** The addresses a visitor can open. The page itself shows "not found" for a name that isn't there. */
+const pages = /^\/(projects|gallery)(\/[a-z0-9-]+)?\/?$/;
+
+/** Photos come from the public bucket, through our own address, and stay at Cloudflare. */
+async function photo(path: string, storage: string) {
+  if (!storage || !/^[a-z0-9][a-z0-9/-]*\.(webp|jpg|png|svg)$/.test(path)) return notFound();
+  const found = await fetch(`${storage}/media/${path}`, {
+    cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 31536000, '400-599': 0 } },
+  });
+  if (!found.ok) return notFound();
+  // A changed photo gets a new name, so this one can be kept forever.
+  return new Response(found.body, {
+    headers: {
+      'Content-Type': found.headers.get('Content-Type') ?? 'application/octet-stream',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+}
+
+/** Files in dist/ are served before this runs. Everything else gets here. */
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const { pathname } = url;
 
-    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+    if (pathname === '/api' || pathname.startsWith('/api/')) {
       if (!api.fetch) throw new Error('The API handler is missing.');
       return api.fetch(request, env, ctx);
     }
+    if (pathname.startsWith('/photos/')) return photo(pathname.slice(8), env.STORAGE_URL);
+    if (!request.headers.get('Accept')?.includes('text/html')) return notFound();
 
     // The admin is one app. Its own addresses all open the same page.
-    if (
-      url.pathname.startsWith('/admin/') &&
-      request.headers.get('Accept')?.includes('text/html')
-    ) {
+    if (pathname.startsWith('/admin/')) {
       return env.ASSETS.fetch(new Request(new URL('/admin/', url), request));
     }
-
-    return new Response('Page not found', { status: 404, headers: plain });
+    const page = await env.ASSETS.fetch(new Request(new URL('/', url), request));
+    return pages.test(pathname)
+      ? page
+      : new Response(page.body, { status: 404, headers: page.headers });
   },
 } satisfies ExportedHandler<Env>;

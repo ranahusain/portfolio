@@ -1,1 +1,1 @@
-export { ComingSoon } from './ComingSoon';
+export { Page } from './Page.tsx';

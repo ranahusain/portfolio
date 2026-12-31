@@ -57,7 +57,12 @@ export function prepare(list) {
 }
 
 export async function load(db, make) {
-  const items = prepare(make({ ref: (key) => ({ item: idFor(key) }) }));
+  const items = prepare(
+    make({
+      ref: (key) => ({ item: idFor(key) }),
+      file: (name) => ({ media: idFor(`media/${name}`) }),
+    }),
+  );
   const count = { new: 0, changed: 0, same: 0, kept: 0, removed: 0 };
 
   await db.query('begin');

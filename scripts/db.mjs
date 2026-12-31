@@ -2,6 +2,7 @@
 //   migrate       runs the files in db/migrations that this database hasn't had yet
 //   app-password  gives the app role a new password and saves it in apps/api/.dev.vars.<name>
 //   load          puts a content file in the database: npm run db -- load test <file>
+//   pictures      puts pictures in the media bucket: npm run db -- pictures test <list file>
 //   check         tries what must work, and what must be refused. Leaves nothing behind
 // Keys come from db/.env.<name> and apps/api/.dev.vars.<name>. They are never shown.
 import { randomBytes } from 'node:crypto';
@@ -12,13 +13,16 @@ import { parseEnv } from 'node:util';
 import { Client } from '@neondatabase/serverless';
 import { AwsClient } from 'aws4fetch';
 import { load } from './content.mjs';
+import { pictures } from './pictures.mjs';
 
 const [command, name, contentFile] = process.argv.slice(2);
 if (
-  !['migrate', 'app-password', 'load', 'check'].includes(command) ||
+  !['migrate', 'app-password', 'load', 'pictures', 'check'].includes(command) ||
   !['test', 'live'].includes(name)
 ) {
-  console.error('Use: npm run db -- <migrate, app-password, load or check> <test or live>');
+  console.error(
+    'Use: npm run db -- <migrate, app-password, load, pictures or check> <test or live>',
+  );
   process.exit(1);
 }
 const root = new URL('../', import.meta.url);
@@ -116,14 +120,32 @@ async function checkDatabase(db) {
   }
 }
 
-async function checkBuckets() {
-  const storage = need(owner, 'STORAGE_URL', ownerFile);
-  const client = new AwsClient({
+const storageClient = () =>
+  new AwsClient({
     accessKeyId: need(app, 'AWS_ACCESS_KEY_ID', appFile),
     secretAccessKey: need(app, 'AWS_SECRET_ACCESS_KEY', appFile),
     region: 'eu-central-1',
     service: 's3',
   });
+
+async function addPictures(db) {
+  const list = pathToFileURL(resolve(contentFile));
+  const storage = need(owner, 'STORAGE_URL', ownerFile);
+  const client = storageClient();
+  const put = async (path, body, type) => {
+    const res = await client.fetch(`${storage}/media/${path}`, {
+      method: 'PUT',
+      body,
+      headers: { 'Content-Type': type },
+    });
+    if (!res.ok) throw new Error(`${path} was not saved (${res.status})`);
+  };
+  await pictures(db, put, list, (await import(list)).default);
+}
+
+async function checkBuckets() {
+  const storage = need(owner, 'STORAGE_URL', ownerFile);
+  const client = storageClient();
   const buckets = JSON.parse(readFileSync(new URL('db/buckets.json', root), 'utf8'));
   await Promise.all(
     Object.entries(buckets).map(async ([bucket, access]) => {
@@ -177,10 +199,12 @@ if (command === 'check') {
   ]);
   if (wrong) process.exitCode = 1;
 } else {
-  if (command === 'load' && !contentFile) throw new Error('Name the content file');
+  if (['load', 'pictures'].includes(command) && !contentFile)
+    throw new Error('Name the content file');
   const work = {
     migrate,
     'app-password': appPassword,
+    pictures: addPictures,
     load: async (db) => load(db, (await import(pathToFileURL(resolve(contentFile)))).default),
   }[command];
   await connected(need(owner, 'DATABASE_OWNER_URL', ownerFile), work);

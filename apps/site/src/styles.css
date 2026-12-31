@@ -1,8 +1,6 @@
+@import "@fontsource/hedvig-letters-serif/400.css";
+@import "@fontsource-variable/instrument-sans/index.css";
 @import "tailwindcss";
 @import "@portfolio/site-ui/tokens.css";
+@import "@portfolio/site-ui/site.css" layer(components);
 @source "../../../packages";
-
-body {
-  background: var(--color-paper);
-  color: var(--color-body);
-}

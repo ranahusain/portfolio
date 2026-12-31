@@ -6,17 +6,20 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "directory": "../../dist", "binding": "ASSETS" },
-  "vars": { "APP_VERSION": "local" },
+  "vars": { "APP_VERSION": "local", "STORAGE_URL": "" },
   "kv_namespaces": [{ "binding": "PAGES" }],
   "env": {
     "test": {
       "name": "portfolio-test",
-      "vars": { "APP_VERSION": "test" },
+      "vars": {
+        "APP_VERSION": "test",
+        "STORAGE_URL": "https://br-rapid-thunder-bhwod2ji.storage.c-10.eu-central-1.aws.neon.tech"
+      },
       "kv_namespaces": [{ "binding": "PAGES", "id": "55d106209c234eb0b62337160c18b9aa" }]
     },
     "live": {
       "name": "portfolio",
-      "vars": { "APP_VERSION": "live" },
+      "vars": { "APP_VERSION": "live", "STORAGE_URL": "" },
       "kv_namespaces": [{ "binding": "PAGES" }]
     }
   }

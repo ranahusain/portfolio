@@ -1,4 +1,4 @@
-/* Colours from the design system. The Theme screen will change these later. */
+/* The look, from the design system. The Theme screen will change these later. */
 @theme {
   --color-paper: #fbfaf6;
   --color-white: #ffffff;
@@ -16,4 +16,56 @@
   --color-on-dark-soft: #c6d3be;
   --color-line-soft: #d5dccb;
   --color-line-dark: #3e6350;
+
+  --font-heading: "Hedvig Letters Serif", "Iowan Old Style", Georgia, serif;
+  --font-text: "Instrument Sans Variable", "Segoe UI", system-ui, sans-serif;
+}
+
+:root {
+  /* Size/line height and letter spacing. Large sizes shrink a little on smaller computers. */
+  --display: clamp(3.875rem, 6.111vw, 5.5rem) / 1.0455 var(--font-heading);
+  --h1: clamp(2.875rem, 4.444vw, 4rem) / 1.0938 var(--font-heading);
+  --h2: clamp(2.125rem, 3.056vw, 2.75rem) / 1.1818 var(--font-heading);
+  --h3: 1.75rem / 1.2857 var(--font-heading);
+  --lead: 1.25rem / 1.6 var(--font-text);
+  --body: 1.0625rem / 1.6471 var(--font-text);
+  --label: 500 1rem / 1.5 var(--font-text);
+  --small: 0.9375rem / 1.5333 var(--font-text);
+  --display-tight: -0.0284em;
+  --h1-tight: -0.03125em;
+  --h2-tight: -0.0341em;
+  --h3-tight: -0.0286em;
+
+  /* The leaf cut: two round corners, two nearly square ones. */
+  --leaf-button: 24px 6px;
+  --leaf-field: 16px 6px;
+  --leaf-card: 40px 8px;
+
+  --side: 80px;
+  --wide: 1280px;
+  --edge: max(var(--side), calc((100% - var(--wide)) / 2));
+  --shadow: 0 2px 4px rgb(31 68 49 / 0.05), 0 24px 60px rgb(31 68 49 / 0.16);
+}
+
+@media (width < 1024px) {
+  :root {
+    --display: 3.875rem / 1.0806 var(--font-heading);
+    --h1: 2.875rem / 1.1522 var(--font-heading);
+    --h2: 2.125rem / 1.2353 var(--font-heading);
+    --h3: 1.5625rem / 1.28 var(--font-heading);
+    --side: 40px;
+  }
+}
+
+@media (width < 640px) {
+  :root {
+    --display: 2.75rem / 1.0909 var(--font-heading);
+    --h1: 2.125rem / 1.1765 var(--font-heading);
+    --h2: 1.625rem / 1.2692 var(--font-heading);
+    --h3: 1.75rem / 1.2857 var(--font-heading);
+    --display-tight: -0.0455em;
+    --h1-tight: -0.0441em;
+    --h2-tight: -0.0308em;
+    --side: 20px;
+  }
 }

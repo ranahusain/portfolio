@@ -18,7 +18,12 @@ const checks = [
   ['/admin/any/screen', html, 200, 'Portfolio admin'],
   ['/api/health', {}, 200, '"ok":true'],
   ['/api/nothing', {}, 404, 'Not found'],
-  ['/no-such-page', html, 404, 'Page not found'],
+  ['/projects/any-name', html, 200, 'Hussain Ashraf'],
+  ['/no-such-page', html, 404, 'Hussain Ashraf'],
+  ['/no-such-file.js', {}, 404, 'Page not found'],
+  ['/photos/no-such-photo.webp', {}, 404, 'Page not found'],
+  // The content is only there online: this computer and GitHub have no key for it.
+  ['/api/site', {}, given ? 200 : 503, given ? '"pages"' : 'Not ready'],
 ];
 
 let failed = 0;
