@@ -19,6 +19,7 @@
     "types": "wrangler types apps/api/worker-configuration.d.ts --config apps/api/wrangler.jsonc",
     "typecheck": "npm run types && tsc -p tsconfig.json && tsc -p apps/api/tsconfig.json",
     "test": "vitest run",
+    "db": "node scripts/db.mjs",
     "smoke": "node scripts/smoke.mjs",
     "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run smoke",
     "deploy:test": "npm run build && wrangler deploy --config apps/api/wrangler.jsonc --env test",
@@ -31,6 +32,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
+    "@electric-sql/pglite": "0.5.17",
     "@tailwindcss/vite": "4.3.5",
     "@types/express": "5.0.6",
     "@types/node": "24.19.5",
