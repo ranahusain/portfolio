@@ -12,7 +12,7 @@
     "test": {
       "name": "portfolio-test",
       "vars": { "APP_VERSION": "test" },
-      "kv_namespaces": [{ "binding": "PAGES" }]
+      "kv_namespaces": [{ "binding": "PAGES", "id": "55d106209c234eb0b62337160c18b9aa" }]
     },
     "live": {
       "name": "portfolio",
