@@ -317,8 +317,9 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
           : null;
       }
       case 'recognition': {
-        const { show, award, title, text, background: tone } = s.highlight;
-        const highlight = show && title ? { title, text, background: tone } : null;
+        const { show, award, title, text, photo, background: tone } = s.highlight;
+        const highlight =
+          show && title ? { title, text, background: tone, photo: picture(photo) } : null;
         const groups = all('award-group')
           .map((g) => ({
             name: g.name,

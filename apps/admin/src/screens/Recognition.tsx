@@ -31,7 +31,7 @@ import { add, itemsOf, order, setItem, useStore } from '../store/store.ts';
 import type { Item } from '../store/types.ts';
 import { useActions, useCreate } from '../ui/actions.ts';
 import { Editor, ItemBar, ItemFoot, ItemMore } from '../ui/Editor.tsx';
-import { bind, DateField, LinkField, TonePick } from '../ui/fields.tsx';
+import { bind, DateField, LinkField, PhotoField, TonePick } from '../ui/fields.tsx';
 import { ItemList } from '../ui/ItemList.tsx';
 import { ProofField, useOnTimeline } from './Experience.tsx';
 
@@ -78,7 +78,7 @@ function Highlight({ section }: { section: Item<'section'> }) {
   const { draft } = useStore();
   const b = bind(section as Item);
   if (section.data.type !== 'recognition') return null;
-  const { show, award } = section.data.highlight;
+  const { show, award, photo } = section.data.highlight;
   const awards = itemsOf(draft, 'award');
   const chosen = awards.find((a) => a.id === award?.item);
   return (
@@ -99,6 +99,12 @@ function Highlight({ section }: { section: Item<'section'> }) {
           <TextField {...b.text('highlight.title', 'Title')} />
           <TextField {...b.text('highlight.text', 'Text')} long height={70} />
           {chosen && <Terms award={chosen} />}
+          <PhotoField
+            label="Photo beside the card"
+            optional
+            value={photo?.media ?? null}
+            onChange={(id) => b.set('highlight.photo', id && { media: id })}
+          />
           <TonePick
             names={false}
             tones={['pollen', 'forest', 'sage-light', 'stone']}

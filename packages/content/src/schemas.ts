@@ -79,6 +79,7 @@ const section = z.discriminatedUnion('type', [
         award: ref('award').nullable().default(null),
         title: text(24),
         text: text(110),
+        photo: maybeFile,
         background: tone.default('pollen'),
       })
       .prefault({}),

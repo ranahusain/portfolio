@@ -262,7 +262,11 @@ export function fromSite(site: Site) {
             award = add('award', { title: s.highlight.title }, { parent_id: group });
           }
           const highlight = s.highlight
-            ? { ...s.highlight, award: award && { item: award } }
+            ? {
+                ...s.highlight,
+                photo: file(s.highlight.photo),
+                award: award && { item: award },
+              }
             : { show: false };
           more = { heading: s.heading, highlight };
           break;

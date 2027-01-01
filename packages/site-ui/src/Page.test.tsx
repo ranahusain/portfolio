@@ -38,7 +38,8 @@ test('the timeline takes 5, 11 and 40 milestones', () => {
   for (const milestones of [5, 11, 40]) {
     const html = draw('/', site({ milestones }));
     expect(html.match(/Milestone \d+</g)).toHaveLength(milestones);
-    expect(html.includes('scrolls sideways')).toBe(milestones > 11);
+    // 40 need four lines. Nothing scrolls sideways.
+    expect(html.match(/class="line"/g)).toHaveLength(Math.ceil(milestones / 12));
   }
 });
 

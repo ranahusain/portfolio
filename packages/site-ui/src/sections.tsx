@@ -171,7 +171,7 @@ function Experience({ s }: { s: Of<'experience'> }) {
 
 function Recognition({ s }: { s: Of<'recognition'> }) {
   return (
-    <Section look={s} name="recognition">
+    <Section look={s} name={`recognition ${s.highlight?.photo ? 'recognition-photo' : ''}`}>
       {s.highlight && (
         <div
           className="honour"
@@ -181,6 +181,13 @@ function Recognition({ s }: { s: Of<'recognition'> }) {
           <h3 className="t-display">{s.highlight.title}</h3>
           {s.highlight.text && <p>{s.highlight.text}</p>}
         </div>
+      )}
+      {s.highlight?.photo && (
+        <Photo
+          picture={s.highlight.photo}
+          sizes="(width < 640px) 100vw, (width < 1024px) 50vw, 380px"
+          className="honour-photo"
+        />
       )}
       <div className="honours">
         <h2 className="t-h2">{s.heading}</h2>

@@ -1,14 +1,28 @@
 import type { SiteSection } from '@portfolio/content';
 import { Section } from './Section.tsx';
 
-/** A wave with one leaf on every top and bottom, however many there are. It also runs past both ends. */
+/** How far the line runs on past its first and last leaf, so its ends stay out of sight. */
+const past = 6;
+
+/** A wave with one leaf on every top and bottom, however many there are. */
 function wave(count: number) {
-  let path = 'M-1 40';
-  for (let i = -1; i < count; i++) {
+  let path = `M${-past} 0`;
+  for (let i = -past; i < count - 1 + past; i++) {
     const [from, to] = i % 2 ? [40, 0] : [0, 40];
     path += `C${i + 0.364} ${from} ${i + 0.636} ${to} ${i + 1} ${to}`;
   }
   return path;
+}
+
+/** More than this don't fit beside each other. */
+const most = 12;
+
+/** One line, or as many equal ones as are needed. Nothing ever has to be scrolled sideways. */
+export function lines<T>(milestones: T[]): T[][] {
+  const length = Math.ceil(milestones.length / Math.ceil(milestones.length / most));
+  const made: T[][] = [];
+  for (let i = 0; i < milestones.length; i += length) made.push(milestones.slice(i, i + length));
+  return made;
 }
 
 type Line = Extract<SiteSection, { type: 'timeline' }>;
@@ -62,47 +76,42 @@ function ByYear({ s }: { s: Line }) {
 
 export function Timeline({ s }: { s: Line }) {
   if (s.byYear) return <ByYear s={s} />;
-  const count = s.milestones.length;
-  // More than this don't fit beside each other, so the line can be moved sideways.
-  const long = count > 11;
+  const rows = lines(s.milestones);
   return (
     <Section look={s} name="timeline">
       <h2 className="t-h1">{s.heading}</h2>
-      {/* biome-ignore-start lint/a11y/noNoninteractiveTabindex: a keyboard must be able to scroll it */}
-      <div
-        className="line-window"
-        {...(long && {
-          tabIndex: 0,
-          role: 'region',
-          'aria-label': `${s.heading}, scrolls sideways`,
-        })}
-      >
-        {/* biome-ignore-end lint/a11y/noNoninteractiveTabindex: see above */}
-        <div className="line" style={{ '--count': count, '--gaps': Math.max(count - 1, 1) }}>
-          <svg
-            className="stem"
-            viewBox={`-1 0 ${count + 1} 40`}
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          >
-            <path d={wave(count)} />
-          </svg>
-          <ol>
-            {s.milestones.map((m, i) => (
-              <li key={`${m.when} ${m.title}`} style={{ '--i': i }}>
-                <span className="leaf" />
-                <div>
-                  <h3 className="t-h3">
-                    <span className="when-short">{m.short}</span>
-                    <span className="when-long">{m.when}</span>
-                  </h3>
-                  <p>{m.href ? <a href={m.href}>{m.title}</a> : m.title}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
+      {rows.map((row, n) => (
+        <div
+          key={`${row[0]?.when} ${row[0]?.title}`}
+          className="line-window"
+          data-close={row.length > 9 || undefined}
+        >
+          <div className="line" style={{ '--gaps': Math.max(row.length - 1, 1) }}>
+            <svg
+              className="stem"
+              viewBox={`${-past} 0 ${Math.max(row.length - 1, 1) + past * 2} 40`}
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path d={wave(row.length)} />
+            </svg>
+            <ol start={n * (rows[0]?.length ?? 0) + 1}>
+              {row.map((m, i) => (
+                <li key={`${m.when} ${m.title}`} style={{ '--i': i }}>
+                  <span className="leaf" />
+                  <div>
+                    <h3 className="t-h3">
+                      <span className="when-short">{m.short}</span>
+                      <span className="when-long">{m.when}</span>
+                    </h3>
+                    <p>{m.href ? <a href={m.href}>{m.title}</a> : m.title}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
         </div>
-      </div>
+      ))}
     </Section>
   );
 }

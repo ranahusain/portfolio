@@ -136,16 +136,19 @@ function Display({ section, shown }: { section: Item<'section'>; shown: number }
         columns={3}
         value={display}
         choices={[
-          ['sideways', 'Scroll sideways', drawings.stem, 'Best from 8 to 20 milestones'],
+          [
+            'sideways',
+            'Along a stem',
+            drawings.stem,
+            'More than 12 milestones start a second line',
+          ],
           ['key-first', 'Key moments first', drawings.stem, 'A “Show all” button opens the rest'],
           ['by-year', 'Grouped by year', drawings.thirds, 'Best above 20 milestones'],
         ]}
         onChange={(v) => b.set('display', v)}
       />
       {display === 'by-year' && shown < 20 && (
-        <Notice>
-          {`You have ${shown} milestones. Scrolling sideways shows them better for now.`}
-        </Notice>
+        <Notice>{`You have ${shown} milestones. The stem shows them better for now.`}</Notice>
       )}
       <TextField {...b.text('heading', 'Heading')} />
       <TonePick
