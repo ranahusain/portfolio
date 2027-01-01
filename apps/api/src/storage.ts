@@ -28,7 +28,8 @@ export function neonStorage(address: string, keyId: string, key: string): Storag
       return signed.url;
     },
     async size(bucket, path) {
-      const found = await client.fetch(at(bucket, path), { method: 'HEAD' });
+      // Without no-store Cloudflare turns HEAD into GET for its cache, and the signature is wrong.
+      const found = await client.fetch(at(bucket, path), { method: 'HEAD', cache: 'no-store' });
       if (found.status === 404) return null;
       if (!found.ok) throw new Error(`The storage said ${found.status}`);
       return Number(found.headers.get('content-length'));
