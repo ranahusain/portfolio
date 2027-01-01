@@ -21,7 +21,7 @@ export type ServerItem = Saved & {
   edited: string;
   published: true | Item | null;
 };
-type ServerFile = Omit<Media, 'type'> & { mime: string; deleted: string | null };
+export type ServerFile = Omit<Media, 'type'> & { mime: string; deleted: string | null };
 export type Content = {
   items: ServerItem[];
   media: ServerFile[];
@@ -145,7 +145,9 @@ export function readFile({ mime, deleted, ...file }: ServerFile): {
   const at = (path: string) => `/photos/${path}`;
   const type = !mime.startsWith('image/')
     ? 'file'
-    : /portrait|photo|list|certificate/i.test(file.name)
+    : // Files you uploaded have their own folder. The first pictures have names I chose.
+      (file.path.startsWith('up/') && !/screen/i.test(file.name)) ||
+        /portrait|photo|list|certificate/i.test(file.name)
       ? 'photo'
       : 'screenshot';
   const sizes = file.sizes.map((s) => ({ width: s.width, path: at(s.path) }));

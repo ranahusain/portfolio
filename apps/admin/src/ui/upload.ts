@@ -1,8 +1,14 @@
-import { change, getState, newId, today } from '../store/store.ts';
+import { ask, nameOf } from '../store/api.ts';
+import { addFile, change, getState, newId, today } from '../store/store.ts';
+import type { ServerFile } from '../store/sync.ts';
 import type { Media } from '../store/types.ts';
+import { hasHidden } from './hidden.ts';
 
 const pictures = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'];
 const largest = 50 * 1024 * 1024;
+const widths = [360, 640, 960, 1440, 1920];
+/** The longest side of the private copy. Phones can't draw much more than this. */
+const copySide = 4000;
 
 const asData = (blob: Blob) =>
   new Promise<string>((done, fail) => {
@@ -12,55 +18,204 @@ const asData = (blob: Blob) =>
     reader.readAsDataURL(blob);
   });
 
-/** Makes the picture smaller. Drawing it again also leaves out where it was taken. */
-async function shrink(file: File) {
-  if (file.type === 'image/svg+xml') {
-    return { path: await asData(file), width: 1200, height: 900 };
+type Source = { image: CanvasImageSource; width: number; height: number; close: () => void };
+async function open(file: Blob): Promise<Source> {
+  if (file.type !== 'image/svg+xml') {
+    const image = await createImageBitmap(file);
+    return { image, width: image.width, height: image.height, close: () => image.close() };
   }
-  const image = await createImageBitmap(file);
-  const by = Math.min(1, 1920 / image.width);
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(image.width * by);
-  canvas.height = Math.round(image.height * by);
-  canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
-  image.close();
-  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/webp', 0.84));
-  if (!blob) throw new Error('The picture could not be made smaller.');
-  return { path: await asData(blob), width: canvas.width, height: canvas.height };
+  // A drawing has no size of its own in pixels, and could hold a script. It becomes a picture.
+  const image = new Image();
+  const address = URL.createObjectURL(file);
+  image.src = address;
+  await image.decode();
+  const by = 1920 / (image.naturalWidth || 1920);
+  return {
+    image,
+    width: 1920,
+    height: Math.max(1, Math.round((image.naturalHeight || 1080) * by)),
+    close: () => URL.revokeObjectURL(address),
+  };
 }
 
-/** Adds files from this device. They stay in this browser until uploading is built. */
-export async function readFiles(files: File[], onDone?: (name: string) => void) {
+const typeOf = { 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'png' } as const;
+/** Draws the picture again, and so leaves out everything else in the file, such as the place. */
+async function draw(from: Source, width: number, mime: string, quality: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = Math.max(1, Math.round((from.height * width) / from.width));
+  const pen = canvas.getContext('2d');
+  if (!pen) throw new Error('no_canvas');
+  pen.imageSmoothingQuality = 'high';
+  pen.drawImage(from.image, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, mime, quality));
+  const { height } = canvas;
+  // Gives the memory back at once. Phones need that with 20 photos.
+  canvas.width = 0;
+  if (!blob) throw new Error('no_picture');
+  return { blob, width, height };
+}
+
+/** The smaller sizes for the website, and one large private copy. */
+export async function makeSizes(file: Blob) {
+  const from = await open(file);
+  try {
+    const top = Math.min(1920, from.width);
+    let mime = 'image/webp';
+    let last = await draw(from, top, mime, 0.84);
+    // Safari can't make WebP and gives a PNG, which is very large for a photo.
+    if (last.blob.type !== mime) {
+      mime = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+      last = await draw(from, top, mime, 0.84);
+    }
+    const sizes = [];
+    for (const w of widths.filter((w) => w < top)) sizes.push(await draw(from, w, mime, 0.84));
+    sizes.push(last);
+    const by = Math.min(1, copySide / Math.max(from.width, from.height));
+    const copy = await draw(from, Math.max(1, Math.round(from.width * by)), mime, 0.92);
+    return { type: typeOf[mime as keyof typeof typeOf], sizes, copy: copy.blob };
+  } finally {
+    from.close();
+  }
+}
+
+/** Sends one file to the storage. Only this way of sending tells how far it is. */
+const send = (link: string, body: Blob, onSent: (bytes: number) => void) =>
+  new Promise<void>((done, fail) => {
+    const call = new XMLHttpRequest();
+    call.open('PUT', link);
+    call.setRequestHeader('Content-Type', body.type);
+    call.timeout = 300_000;
+    call.upload.onprogress = (e) => onSent(e.loaded);
+    call.onload = () =>
+      call.status < 300 ? done() : fail(new Error(call.status === 503 ? 'slow_down' : 'refused'));
+    call.onerror = () => fail(new Error('offline'));
+    call.ontimeout = () => fail(new Error('offline'));
+    call.send(body);
+  });
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+async function sendAll(links: string[], bodies: Blob[], onPart: (part: number) => void) {
+  const sent = bodies.map(() => 0);
+  const total = bodies.reduce((sum, b) => sum + b.size, 0);
+  await Promise.all(
+    bodies.map(async (body, i) => {
+      for (let tries = 1; ; tries++) {
+        try {
+          await send(links[i] ?? '', body, (bytes) => {
+            sent[i] = Math.min(bytes, body.size);
+            onPart(sent.reduce((a, b) => a + b, 0) / total);
+          });
+          return;
+        } catch (error) {
+          if (tries === 3) throw error;
+          await wait(1000 * tries);
+        }
+      }
+    }),
+  );
+}
+
+const reasons: Record<string, string> = {
+  offline: 'The connection dropped.',
+  full: 'Storage is full. Delete files you don’t use for good, then try again.',
+  signed_out: 'You are signed out. Sign in, then try again.',
+  not_arrived: 'The file didn’t arrive completely.',
+  bad_file: 'The picture is too large, even after making it smaller.',
+};
+
+export type Step = { state: 'shrinking' | 'sending'; part: number };
+/** Puts one picture in Media. It gives back the file, or throws a sentence for you. */
+export async function uploadPicture(
+  file: Blob,
+  name: string,
+  { description = '', onStep }: { description?: string; onStep?: (step: Step) => void } = {},
+): Promise<Media> {
+  onStep?.({ state: 'shrinking', part: 0 });
+  const made = await makeSizes(file).catch(() => {
+    throw new Error('It didn’t open. Check the file and try again.');
+  });
+  const { sizes, copy, type } = made;
+  const last = sizes.at(-1);
+  const bodies = [...sizes.map((s) => s.blob), copy];
+  // Drawing it again already removed the place. This looks again, before anything is sent.
+  if ((await Promise.all(bodies.map(hasHidden))).includes(true)) {
+    throw new Error('Its location details could not be removed, so it was not uploaded.');
+  }
+  try {
+    onStep?.({ state: 'sending', part: 0 });
+    const { id, links } = await ask<{ id: string; links: string[] }>('/upload', {
+      name,
+      description,
+      type,
+      width: last?.width,
+      height: last?.height,
+      sizes: sizes.map((s) => ({ width: s.width, bytes: s.blob.size })),
+      original: { type, bytes: copy.size },
+    });
+    await sendAll(links, bodies, (part) => onStep?.({ state: 'sending', part }));
+    return addFile(await ask<ServerFile>(`/upload/${id}/done`, {}));
+  } catch (error) {
+    const why = error instanceof Error && error.message === 'offline' ? 'offline' : nameOf(error);
+    throw new Error(reasons[why] ?? 'The upload didn’t work. Try again.');
+  }
+}
+
+/** Why this file can't be used, or nothing. */
+function problemWith(file: File, types: string[], words: string) {
+  if (/\.hei[cf]$/i.test(file.name)) {
+    return `${file.name} is an iPhone HEIC photo. Choose it on the iPhone itself, or save it as JPG first.`;
+  }
+  if (!types.includes(file.type)) return `${file.name} can’t be used here. Choose a ${words} file.`;
+  if (file.size > largest) {
+    return `${file.name} is ${Math.round(file.size / 1024 / 1024)} MB. The limit is 50 MB.`;
+  }
+  return '';
+}
+
+export const problemOf = (file: File) => problemWith(file, pictures, 'JPG, PNG, WebP or SVG');
+
+/** Uploads pictures, one after another. */
+export async function readFiles(files: File[], onStep?: (step: Step) => void) {
   const made: Media[] = [];
   const problems: string[] = [];
   for (const file of files) {
-    if (![...pictures, 'application/pdf'].includes(file.type)) {
-      problems.push(`${file.name} can’t be used here. Choose a JPG, PNG, WebP, SVG or PDF file.`);
-      continue;
-    }
-    if (file.size > largest) {
-      const size = Math.round(file.size / 1024 / 1024);
-      problems.push(`${file.name} is ${size} MB. The limit is 50 MB.`);
+    const problem = problemOf(file);
+    if (problem) {
+      problems.push(problem);
       continue;
     }
     try {
-      const pdf = file.type === 'application/pdf';
-      const read = pdf ? { path: await asData(file), width: 0, height: 0 } : await shrink(file);
+      made.push(await uploadPicture(file, file.name, onStep && { onStep }));
+    } catch (error) {
+      problems.push(`${file.name}: ${(error as Error).message}`);
+    }
+  }
+  return { made, problems };
+}
+
+/** Adds PDF files. They stay in this browser until resumes can be uploaded. */
+export async function readPdfs(files: File[]) {
+  const made: Media[] = [];
+  const problems: string[] = [];
+  for (const file of files) {
+    const problem = problemWith(file, ['application/pdf'], 'PDF');
+    if (problem) problems.push(problem);
+    else {
       made.push({
         id: newId(),
         name: file.name,
-        type: pdf ? 'file' : /screen/i.test(file.name) ? 'screenshot' : 'photo',
+        type: 'file',
         description: '',
+        path: await asData(file),
+        width: 0,
+        height: 0,
         focus_x: 0.5,
         focus_y: 0.5,
         sizes: [],
         bytes: file.size,
         added: today(),
-        ...read,
       });
-      onDone?.(file.name);
-    } catch {
-      problems.push(`${file.name} didn’t open. Check the file and try again.`);
     }
   }
   if (made.length) change({ media: [...getState().media, ...made] });

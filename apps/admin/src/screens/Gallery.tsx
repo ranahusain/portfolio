@@ -62,6 +62,7 @@ import { useRowActions } from '../ui/ItemList.tsx';
 import { Saved, Screen } from '../ui/Layout.tsx';
 import {
   failedUpload,
+  isBusy,
   type Job,
   photoNotes,
   UploadList,
@@ -111,7 +112,7 @@ function Uploading({
   const [album, setAlbum] = useState(to ?? 'new');
   const [name, setName] = useState('');
   const ready = jobs.filter((j) => j.state === 'done');
-  const working = jobs.some((j) => j.state === 'waiting' || j.state === 'working');
+  const working = jobs.some((j) => j.state === 'waiting' || isBusy(j));
   const finish = () => {
     const title = name.trim() || 'New album';
     const id =

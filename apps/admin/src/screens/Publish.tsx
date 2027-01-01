@@ -191,7 +191,7 @@ function problemOf(c: Change, items: Item[]): string | null {
   const name = titleOf(c.now, items);
   if (first.problem === 'brackets') return `“${field}” in ${name} still has text in [brackets].`;
   if (first.problem === 'only-here') {
-    return `The photo “${first.path}” in ${name} is only on this device. Uploading comes in a later step.`;
+    return `The photo “${first.path}” in ${name} is only on this device. Upload it again in Media, then choose it there.`;
   }
   if (first.problem === 'unreadable') return `The theme has text that is hard to read.`;
   return `“${field}” in ${name} is empty.`;

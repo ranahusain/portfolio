@@ -37,10 +37,11 @@ At `/admin/`. One account signs in with a username and password. Neon Auth keeps
 
 - Typing saves a draft in the database. Without internet it waits in the browser and is sent later. If two devices change the same field, the admin asks which one to keep.
 - Publishing takes a snapshot, and the browser makes the pages and uploads them. The website switches to them only when every page has arrived.
+- Photos are made smaller in the browser, which also removes where they were taken. The browser then sends them straight to the storage, with links that work for 10 minutes and only for that exact type and size.
 - History keeps every published version, and can bring one back.
 - A private link (`/p/...`) shows the draft for 7 days. It can be turned off.
 
-Not connected yet: file uploads, messages, visitor numbers, schedules and backups. `/admin/all-screens` lists every screen and `/admin/parts` every part.
+Not connected yet: resume uploads, messages, visitor numbers, schedules and backups. `/admin/all-screens` lists every screen and `/admin/parts` every part.
 
 ## Versions
 

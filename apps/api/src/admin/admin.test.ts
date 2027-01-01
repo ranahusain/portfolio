@@ -19,7 +19,19 @@ const asked: { path: string; body: Record<string, string> }[] = [];
 let waiting: Promise<unknown>[] = [];
 const kv = new Map<string, string>();
 
+/** What the browser has sent to the storage: the address of each file, and its size. */
+const stored = new Map<string, number>();
+let removed: string[] = [];
+
 const tools: Tools = {
+  storage: {
+    link: async (bucket, path, type, bytes) => `${bucket}/${path}|${type}|${bytes}`,
+    size: async (bucket, path) => stored.get(`${bucket}/${path}`) ?? null,
+    remove: async (bucket, path) => {
+      stored.delete(`${bucket}/${path}`);
+      removed.push(`${bucket}/${path}`);
+    },
+  },
   db: async (sql, values = []) => (await db.query(sql, values)).rows,
   auth: async (path, body) => {
     const said = body as Record<string, string>;
@@ -88,6 +100,8 @@ beforeEach(async () => {
   asked.length = 0;
   waiting = [];
   kv.clear();
+  stored.clear();
+  removed = [];
 });
 
 describe('signing in', () => {
@@ -289,5 +303,111 @@ describe('editing and publishing', () => {
     const on = await tools.db('select code from preview_links where off_at is null');
     expect(on).toEqual([{ code: b.code }]);
     expect((await from('/preview-link', { on: false }, more)).body.link).toBeNull();
+  });
+});
+
+describe('uploading', () => {
+  const picture = {
+    name: 'crowd.jpg',
+    type: 'webp',
+    width: 960,
+    height: 640,
+    sizes: [
+      { width: 360, bytes: 100 },
+      { width: 960, bytes: 300 },
+    ],
+    original: { type: 'webp', bytes: 900 },
+  };
+  /** Does what the browser does with the links. */
+  const send = (links: string[]) => {
+    for (const link of links) {
+      const [path = '', , bytes] = link.split('|');
+      stored.set(path, Number(bytes));
+    }
+  };
+  const upload = async (Cookie: string) => {
+    const { body } = await from('/upload', picture, { Cookie }).expect(200);
+    send(body.links);
+    return (await from(`/upload/${body.id}/done`, {}, { Cookie }).expect(200)).body;
+  };
+  const mediaNow = async (Cookie: string) =>
+    (await request(app).get('/api/admin/content').set({ Origin: site, Cookie })).body.media;
+
+  it('strangers get no links', async () => {
+    await from('/upload', picture).expect(401);
+    expect(await count('media')).toBe(0);
+  });
+
+  it('a photo is in Media only after every file arrived', async () => {
+    const Cookie = await cookie();
+    const { body } = await from('/upload', picture, { Cookie }).expect(200);
+    expect(body.links.map((l: string) => l.split('|').slice(1))).toEqual([
+      ['image/webp', '100'],
+      ['image/webp', '300'],
+      ['image/webp', '900'],
+    ]);
+    expect(body.links[0]).toMatch(/^media\/up\/[0-9a-f]{32}\/360\.webp/);
+    expect(body.links[2]).toMatch(/^originals\/up\/[0-9a-f]{32}\.webp/);
+    send(body.links.slice(0, 2));
+    const no = await from(`/upload/${body.id}/done`, {}, { Cookie }).expect(409);
+    expect(no.body.error).toBe('not_arrived');
+    expect(await mediaNow(Cookie)).toEqual([]);
+
+    send(body.links);
+    const yes = await from(`/upload/${body.id}/done`, {}, { Cookie }).expect(200);
+    expect(yes.body).toMatchObject({ id: body.id, name: 'crowd.jpg', width: 960, stored: 1300 });
+    expect(await mediaNow(Cookie)).toEqual([yes.body]);
+  });
+
+  it.each([
+    ['another type', { type: 'html' }],
+    ['a type that is not ours', { type: 'constructor' }],
+    ['no name', { name: ' ' }],
+    ['no sizes', { sizes: [] }],
+    ['sizes in the wrong order', { sizes: [...picture.sizes].reverse() }],
+    ['a size that is too large', { sizes: [{ width: 960, bytes: 99_000_000 }] }],
+    ['a large copy of another type', { original: { type: 'exe', bytes: 5 } }],
+  ])('refuses %s', async (_, more) => {
+    const Cookie = await cookie();
+    await from('/upload', { ...picture, ...more }, { Cookie }).expect(400);
+    expect(await count('media')).toBe(0);
+  });
+
+  it('says when the storage is full', async () => {
+    const Cookie = await cookie();
+    await tools.db(
+      "insert into media (name, mime, bytes, path, state) values ('big', 'image/webp', 5200000000, 'big.webp', 'ready')",
+    );
+    const res = await from('/upload', picture, { Cookie }).expect(409);
+    expect(res.body.error).toBe('full');
+  });
+
+  it('an upload that was never finished is cleaned up after a day', async () => {
+    const Cookie = await cookie();
+    const { body } = await from('/upload', picture, { Cookie }).expect(200);
+    send(body.links);
+    await tools.db("update media set created_at = now() - interval '2 days'");
+    await upload(Cookie);
+    await Promise.all(waiting);
+    expect(removed).toHaveLength(3);
+    expect(await count('media')).toBe(1);
+  });
+
+  it('deleting for good removes the files too, but not of a photo that is online', async () => {
+    const Cookie = await cookie();
+    const { id } = await upload(Cookie);
+    const other = await upload(Cookie);
+    await tools.db('update media set deleted_at = now()');
+    await tools.db(
+      `insert into items (kind, draft, published) values
+       ('photo', '{}', jsonb_build_object('file', jsonb_build_object('media', $1::text)))`,
+      [other.id],
+    );
+    await from('/forget-files', { ids: [id, other.id] }, { Cookie }).expect(200);
+    await Promise.all(waiting);
+    expect(new Set(removed).size).toBe(3);
+    expect(stored.size).toBe(3);
+    expect((await tools.db('select state from jobs')).map((j) => j.state)).toEqual(['done']);
+    expect((await mediaNow(Cookie)).map((m: { id: string }) => m.id)).toEqual([other.id]);
   });
 });

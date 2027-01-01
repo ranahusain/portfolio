@@ -8,6 +8,8 @@ export type Media = MediaRow & {
   name: string;
   type: 'photo' | 'screenshot' | 'file';
   bytes: number;
+  /** All its sizes together. */
+  stored?: number;
   added: string;
 };
 export type Message = {

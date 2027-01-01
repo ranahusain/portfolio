@@ -42,6 +42,7 @@ import type { Media as File } from '../store/types.ts';
 import { FocusDialog, PhotoPicker, Pic, setMedia, smallOf, UploadButton } from '../ui/fields.tsx';
 import { Screen } from '../ui/Layout.tsx';
 import { photoNotes, UploadList, uploads, useUploads } from '../ui/Uploads.tsx';
+import { uploadPicture } from '../ui/upload.ts';
 import { useTab } from '../ui/useTab.ts';
 
 const typeName = { photo: 'Photo', screenshot: 'Screenshot', file: 'File' };
@@ -52,7 +53,7 @@ export const sizeText = (bytes: number) =>
       ? `${Math.max(1, Math.round(bytes / 1000))} KB`
       : `${(bytes / 1_000_000).toFixed(1)} MB`;
 const sides = (m: File) => (m.width ? `${m.width} by ${m.height}` : 'PDF');
-const all = 'image/jpeg,image/png,image/webp,image/svg+xml,application/pdf';
+const all = 'image/jpeg,image/png,image/webp,image/svg+xml';
 
 function usePlaces() {
   const { draft, resumes } = useStore();
@@ -92,21 +93,26 @@ const shapes = [
 /** Cuts a photo around its focus point. The original file stays in Media. */
 function CropDialog({ media, onClose }: { media: File; onClose: () => void }) {
   const [shape, setShape] = useState<(typeof shapes)[number][0]>('square');
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState('');
+  const [working, setWorking] = useState(false);
   const toast = useToast();
   const by = shapes.find(([v]) => v === shape)?.[2] ?? 1;
   const width = Math.min(media.width, Math.round(media.height * by));
   const height = Math.min(media.height, Math.round(media.width / by));
   const cut = async () => {
+    setWorking(true);
+    setFailed('');
     try {
       const image = new Image();
       image.src = media.path;
-      await image.decode();
+      await image.decode().catch(() => {
+        throw new Error('The photo didn’t open. Check your connection and try again.');
+      });
       const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      // The file on this device can be larger or smaller than the size it was saved with.
+      // The file can be larger or smaller than the size it was saved with.
       const real = image.naturalWidth / media.width;
+      canvas.width = Math.round(width * real);
+      canvas.height = Math.round(height * real);
       canvas
         .getContext('2d')
         ?.drawImage(
@@ -117,36 +123,19 @@ function CropDialog({ media, onClose }: { media: File; onClose: () => void }) {
           height * real,
           0,
           0,
-          width,
-          height,
+          canvas.width,
+          canvas.height,
         );
-      const path = canvas.toDataURL('image/webp', 0.86);
-      const id = newId();
+      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
+      if (!blob) throw new Error('The photo could not be cropped. Try again.');
       const name = media.name.replace(/(\.\w+)?$/, `-${shape}.webp`);
-      const bytes = Math.round((path.length * 3) / 4);
-      change({
-        media: [
-          ...getState().media,
-          {
-            ...media,
-            id,
-            name,
-            path,
-            width,
-            height,
-            bytes,
-            sizes: [],
-            added: today(),
-            focus_x: 0.5,
-            focus_y: 0.5,
-          },
-        ],
-      });
+      const { id } = await uploadPicture(blob, name, { description: media.description });
       replaceEverywhere(media.id, id);
       toast({ text: `“${name}” is used now. The original is still in Media.` });
       onClose();
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailed((error as Error).message);
+      setWorking(false);
     }
   };
   return (
@@ -172,15 +161,13 @@ function CropDialog({ media, onClose }: { media: File; onClose: () => void }) {
           </span>
         </div>
       </div>
-      {failed && (
-        <Notice is="wrong">The photo didn’t open. Check your connection and try again.</Notice>
-      )}
+      {failed && <Notice is="wrong">{failed}</Notice>}
       <div className="flex justify-end gap-3">
         <Button look="quiet" onClick={onClose}>
           Cancel
         </Button>
-        <Button look="main" onClick={cut}>
-          Crop it
+        <Button look="main" disabled={working} onClick={cut}>
+          {working ? 'Saving the crop' : 'Crop it'}
         </Button>
       </div>
     </Overlay>
@@ -389,7 +376,9 @@ function Uploading({ onClose }: { onClose: () => void }) {
     <Overlay name="Upload" width={620} onClose={close}>
       <OverlayTitle onClose={close}>Upload</OverlayTitle>
       {jobs.length > 0 && <UploadList jobs={jobs} />}
-      <span className="small">JPG, PNG, WebP, SVG or PDF, up to 50 MB each.</span>
+      <span className="small">
+        JPG, PNG, WebP or SVG, up to 50 MB each. PDF files go under Resume.
+      </span>
       {photoNotes}
       <div className="flex justify-end gap-3">
         <UploadButton types={all} onFiles={uploads.add}>
@@ -472,7 +461,7 @@ export function MediaScreen() {
   const open = media.find((m) => m.id === id) ?? (phone || look === 'list' ? undefined : shown[0]);
   const [params] = useSearchParams();
   const full = params.get('state') === 'full';
-  const used = full ? 4.6e9 : media.reduce((sum, m) => sum + m.bytes, 0);
+  const used = full ? 4.6e9 : media.reduce((sum, m) => sum + (m.stored ?? 0), 0);
 
   if (phone && open) {
     return (
@@ -571,7 +560,7 @@ export function MediaScreen() {
     <Panel>
       {used > 4e9 && (
         <Notice is="warning">
-          Storage is nearly full. Move files you don’t use to the trash to make room.
+          Storage is nearly full. Delete files you don’t use, then empty the trash to make room.
         </Notice>
       )}
       <div className="flex items-baseline justify-between gap-3">
@@ -580,7 +569,7 @@ export function MediaScreen() {
           {full
             ? '4.6 of 5 GB used (example)'
             : used
-              ? `${sizeText(used)} added here, of 5 GB`
+              ? `${sizeText(used)} of 5 GB used`
               : '5 GB in total'}
         </span>
       </div>

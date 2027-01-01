@@ -5,9 +5,15 @@ import type { AuthAnswer, Tools } from './admin/tools';
 import { createApp } from './app';
 import { publicPage, safety, soon } from './pages';
 import { readSite } from './site';
+import { neonStorage } from './storage';
 
 const PORT = 3000;
-const database = (env as { DATABASE_URL?: string }).DATABASE_URL;
+// Secrets. They are not in wrangler.jsonc, so the types don't know them.
+const {
+  DATABASE_URL: database,
+  AWS_ACCESS_KEY_ID: storageId,
+  AWS_SECRET_ACCESS_KEY: storageKey,
+} = env as { DATABASE_URL?: string; AWS_ACCESS_KEY_ID?: string; AWS_SECRET_ACCESS_KEY?: string };
 
 async function askAuth(path: string, body: object, cookie = ''): Promise<AuthAnswer> {
   const answer = await fetch(`${env.AUTH_URL}/${path}`, {
@@ -47,6 +53,9 @@ function makeTools(url: string): Tools {
       },
       delete: (key) => env.PAGES.delete(key),
     },
+    ...(env.STORAGE_URL &&
+      storageId &&
+      storageKey && { storage: neonStorage(env.STORAGE_URL, storageId, storageKey) }),
     address: env.SITE_URL,
     code: env.CODE,
     secret: url,

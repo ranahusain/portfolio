@@ -507,7 +507,8 @@ export function UploadButton({
   icon = Upload,
   camera = false,
   accept,
-  types = 'image/*',
+  // Named one by one, because an iPhone then turns its HEIC photos into JPG by itself.
+  types = 'image/jpeg,image/png,image/webp,image/svg+xml',
   onFiles,
 }: {
   look?: 'main' | 'second';
@@ -559,6 +560,7 @@ export function PhotoPicker({
   const [text, setText] = useState('');
   const [chosen, setChosen] = useState(value);
   const toast = useToast();
+  const [busy, setBusy] = useState('');
   const shown = media.filter(
     (m) => m.type !== 'file' && m.name.toLowerCase().includes(text.toLowerCase()),
   );
@@ -579,7 +581,14 @@ export function PhotoPicker({
         </div>
         <UploadButton
           onFiles={async (files) => {
-            const { made, problems } = await readFiles(files);
+            const { made, problems } = await readFiles(files, ({ state, part }) =>
+              setBusy(
+                state === 'shrinking'
+                  ? 'Making it smaller'
+                  : `Uploading, ${Math.round(part * 100)}%`,
+              ),
+            );
+            setBusy('');
             if (made[0]) setChosen(made[0].id);
             if (problems[0]) toast({ text: problems[0] });
           }}
@@ -607,7 +616,11 @@ export function PhotoPicker({
       {!shown.length && <p>No photo has this name.</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="small">
-          {now && now.width < least ? `${now.name} is small for this space.` : ''}
+          {busy || now?.width === undefined
+            ? busy
+            : now.width < least
+              ? `${now.name} is small for this space.`
+              : ''}
         </span>
         <div className="flex gap-2">
           <Button look="quiet" onClick={onClose}>

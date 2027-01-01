@@ -1,13 +1,15 @@
 import { type Kind, schemas } from '@portfolio/content';
 import type { Router } from 'express';
 import { json } from 'express';
+import { removeFiles } from './files';
 import { Refused, type Tools } from './tools';
 
 /** One picture or file, as the admin gets it. */
-const file = `jsonb_build_object('id', m.id, 'name', m.name, 'description', m.description,
+export const file = `jsonb_build_object('id', m.id, 'name', m.name, 'description', m.description,
   'mime', m.mime, 'bytes', m.bytes, 'width', m.width, 'height', m.height, 'focus_x', m.focus_x,
   'focus_y', m.focus_y, 'path', m.path, 'sizes', m.sizes, 'added', m.created_at,
-  'deleted', m.deleted_at)`;
+  'deleted', m.deleted_at, 'stored', (select coalesce(sum((z ->> 'bytes')::bigint), 0)
+    from jsonb_array_elements(m.sizes) z) + case when m.original_path is null then 0 else m.bytes end)`;
 
 /** Everything at once, and already as text: Cloudflare then has nothing to read or write again. */
 const everything = `select json_build_object(
@@ -28,7 +30,8 @@ const everything = `select json_build_object(
 
 type Saved = { kind: string; data: unknown };
 
-export function content(router: Router, { db }: Tools) {
+export function content(router: Router, tools: Tools) {
+  const { db } = tools;
   router.get('/content', async (_req, res) => {
     const [row] = await db(everything);
     res.type('json').send(row.body);
@@ -67,12 +70,15 @@ export function content(router: Router, { db }: Tools) {
     res.type('json').send(row.body);
   });
 
-  /** Files that are deleted for good. The files themselves are removed later, by a job. */
+  /** Files that are deleted for good. The files themselves are removed after the answer. */
   router.post('/forget-files', async (req, res) => {
     const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []) as string[];
     const [row] = await db("select empty_trash(now() + interval '1 second', $1::uuid[]) as done", [
       ids,
     ]);
+    tools.later(
+      removeFiles(tools).catch((error) => console.error('Files were not removed', error)),
+    );
     res.json(row.done);
   });
 }

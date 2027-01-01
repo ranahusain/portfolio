@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import type { Storage } from '../storage';
 
 // biome-ignore lint/suspicious/noExplicitAny: rows of any shape
 export type DbRow = any;
@@ -17,6 +18,8 @@ export type Tools = {
     }>;
     delete(key: string): Promise<void>;
   };
+  /** Without it nothing can be uploaded. */
+  storage?: Storage;
   /** Where the website is, such as "https://example.com". */
   address: string;
   /** The mark of the code that is running. */

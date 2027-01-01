@@ -27,7 +27,7 @@ import type { Resume } from '../store/types.ts';
 import { UploadButton } from '../ui/fields.tsx';
 import { Screen } from '../ui/Layout.tsx';
 import { UploadRow } from '../ui/Uploads.tsx';
-import { readFiles } from '../ui/upload.ts';
+import { readPdfs } from '../ui/upload.ts';
 import { save, sizeText } from './Media.tsx';
 
 const setResumes = (resumes: Resume[]) => change({ resumes });
@@ -57,7 +57,7 @@ function useUpload() {
     }
     setWrong('');
     setBusy(file);
-    const [{ made, problems }, pages] = await Promise.all([readFiles([file]), pagesOf(file)]);
+    const [{ made, problems }, pages] = await Promise.all([readPdfs([file]), pagesOf(file)]);
     setBusy(null);
     const [media] = made;
     if (!media) return setWrong(problems[0] ?? 'The file didn’t open. Try again.');
@@ -233,7 +233,7 @@ export function ResumeScreen() {
     <>
       {busy && (
         <Panel>
-          <UploadRow job={{ id: 0, file: busy, state: 'working' }} />
+          <UploadRow job={{ id: 0, file: busy, state: 'sending' }} />
         </Panel>
       )}
       {wrong && <Notice is="wrong">{wrong}</Notice>}

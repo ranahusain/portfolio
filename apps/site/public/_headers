@@ -4,7 +4,7 @@
   X-Frame-Options: SAMEORIGIN
 /admin/*
   X-Robots-Tag: noindex
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; frame-src 'self' blob: https://www.youtube-nocookie.com https://player.vimeo.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob: https://br-holy-star-bhnlcdim.storage.c-10.eu-central-1.aws.neon.tech https://br-rapid-thunder-bhwod2ji.storage.c-10.eu-central-1.aws.neon.tech; frame-src 'self' blob: https://www.youtube-nocookie.com https://player.vimeo.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
 /admin/publish.json
   Cache-Control: no-store
 /assets/*

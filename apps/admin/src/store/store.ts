@@ -25,6 +25,7 @@ import {
   rowsOf,
   type Saved,
   type Content as ServerContent,
+  type ServerFile,
   type ServerItem,
   type Waiting,
   waitingIn,
@@ -104,6 +105,8 @@ export const getState = () => whole;
 let known = new Map<string, Known>();
 let knownFiles = new Map<string, FileEdit>();
 let knownMoved: State['moved'] = [];
+/** Just uploaded. An answer that was already on its way may not know these yet. */
+const justAdded = new Map<string, ServerFile>();
 
 const channel =
   typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('portfolio-admin');
@@ -173,7 +176,10 @@ async function save() {
   try {
     if (goneFiles.length) {
       await ask('/forget-files', { ids: goneFiles });
-      for (const id of goneFiles) knownFiles.delete(id);
+      for (const id of goneFiles) {
+        knownFiles.delete(id);
+        justAdded.delete(id);
+      }
     }
     const said = await ask<{ saved: Record<string, number>; conflicts: ServerItem[] }>('/save', {
       items: list.flatMap((w) => (w.row ? [{ ...w.row, revision: w.revision }] : [])),
@@ -341,6 +347,18 @@ function goTo(from: Step[], to: Step[]) {
 export const undo = () => goTo(past, future);
 export const redo = () => goTo(future, past);
 
+/** A file that was uploaded just now. The server has it already. */
+export function addFile(file: ServerFile): Media {
+  const { media } = readFile(file);
+  justAdded.set(file.id, file);
+  state = { ...state, media: [...state.media.filter((m) => m.id !== media.id), media] };
+  const edit = filesOf({ media: [media], trash: [] }).get(media.id);
+  if (edit) knownFiles.set(media.id, edit);
+  tell();
+  channel?.postMessage('saved');
+  return media;
+}
+
 /* Starting ---------------------------------------------------------------- */
 
 export const today = () => new Date().toISOString();
@@ -349,6 +367,8 @@ export const newId = () => crypto.randomUUID();
 /** Shows what the server sent, with the edits that still wait on top. */
 function take(content: ServerContent, edits: Waiting[]) {
   refreshed = Date.now();
+  for (const { id } of content.media) justAdded.delete(id);
+  content.media = [...content.media, ...justAdded.values()];
   const rows = new Map<string, Saved>();
   const live: Item[] = [];
   const edited: State['edited'] = {};
