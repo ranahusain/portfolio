@@ -33,7 +33,7 @@ Needs Node 24.
 
 ## Admin
 
-At `/admin/`, in the test version only for now. One account signs in with a username and password. Neon Auth keeps the password.
+At `/admin/`. One account signs in with a username and password. Neon Auth keeps the password.
 
 - Typing saves a draft in the database. Without internet it waits in the browser and is sent later. If two devices change the same field, the admin asks which one to keep.
 - Publishing takes a snapshot, and the browser makes the pages and uploads them. The website switches to them only when every page has arrived.

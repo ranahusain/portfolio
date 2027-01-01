@@ -24,7 +24,7 @@
     "smoke": "node scripts/smoke.mjs",
     "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run smoke",
     "deploy:test": "npm run build && node scripts/deploy.mjs test",
-    "deploy:live": "npm run build:site && node scripts/deploy.mjs live",
+    "deploy:live": "npm run build && node scripts/deploy.mjs live",
     "build:site": "vite build apps/site && vite build apps/site --ssr src/publish.ts",
     "publish": "node scripts/publish.mjs"
   },

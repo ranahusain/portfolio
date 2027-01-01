@@ -57,12 +57,11 @@ function makeTools(url: string): Tools {
 createApp({
   version: env.APP_VERSION,
   code: env.CODE,
-  // The live version gets its admin later. Without the key of the database there is none either.
-  ...(database &&
-    env.APP_VERSION !== 'live' && {
-      tools: makeTools(database),
-      preview: (code) => readSite(database, code),
-    }),
+  // Without the key of the database there is no admin.
+  ...(database && {
+    tools: makeTools(database),
+    preview: (code) => readSite(database, code),
+  }),
   ...(env.APP_VERSION === 'local' && {
     site: async () => {
       const site = await readSite(database);
@@ -129,13 +128,13 @@ export default {
       return resume(pathname, env.STORAGE_URL, url.search === '?open');
 
     const live = env.APP_VERSION === 'live';
-    // The admin is one app. Its own addresses all open the same page. The live version has none yet.
-    if (pathname.startsWith('/admin/') && !live) {
+    // The admin is one app. Its own addresses all open the same page.
+    if (pathname.startsWith('/admin/')) {
       if (!request.headers.get('Accept')?.includes('text/html')) return notFound();
       return env.ASSETS.fetch(new Request(new URL('/admin/', url), request));
     }
     // A private preview. The browser draws it, with the draft from the API.
-    if (/^\/p\/[\w-]{20,40}(\/|$)/.test(pathname) && !live) {
+    if (/^\/p\/[\w-]{20,40}(\/|$)/.test(pathname)) {
       const shell = await env.ASSETS.fetch(new Request(new URL('/', url), request));
       return new Response(shell.body, {
         headers: {
