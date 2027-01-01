@@ -1,5 +1,5 @@
 import type { Site } from '@portfolio/content';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
 import { Anchor, Button, Photo } from './parts.tsx';
 
 function Menu({ site }: { site: Site }) {
@@ -97,8 +97,22 @@ export function Header({ site }: { site: Site }) {
   );
 }
 
+const never = () => () => {};
+
+/** This year. A ready page first shows the year it was made in, so waking it up finds the same text. */
+const useYear = () =>
+  useSyncExternalStore(
+    never,
+    () => new Date().getFullYear(),
+    () =>
+      typeof document === 'undefined'
+        ? new Date().getFullYear()
+        : Number(document.documentElement.dataset.year),
+  );
+
 export function Footer({ site }: { site: Site }) {
   const { left, right, year, links } = site.footer;
+  const now = useYear();
   return (
     <footer className="site-footer t-small">
       <p>{left}</p>
@@ -113,7 +127,7 @@ export function Footer({ site }: { site: Site }) {
       )}
       <p className="site-made">
         {right}
-        {year && right && `, ${new Date().getFullYear()}`}
+        {year && right && `, ${now}`}
       </p>
     </footer>
   );

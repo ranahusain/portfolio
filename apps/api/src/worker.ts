@@ -1,11 +1,13 @@
 import { httpServerHandler } from 'cloudflare:node';
 import { env } from 'cloudflare:workers';
 import { createApp } from './app';
+import { publicPage, safety, soon } from './pages';
 import { readSite } from './site';
 
 const PORT = 3000;
 createApp({
   version: env.APP_VERSION,
+  code: env.CODE,
   ...(env.APP_VERSION !== 'live' && {
     site: () => readSite((env as { DATABASE_URL?: string }).DATABASE_URL),
   }),
@@ -14,9 +16,6 @@ const api = httpServerHandler({ port: PORT });
 
 const plain = { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' };
 const notFound = () => new Response('Page not found', { status: 404, headers: plain });
-
-/** The addresses a visitor can open. The page itself shows "not found" for a name that isn't there. */
-const pages = /^\/(projects|gallery)(\/[a-z0-9-]+)?\/?$/;
 
 /** Photos come from the public bucket, through our own address, and stay at Cloudflare. */
 async function photo(path: string, storage: string) {
@@ -53,7 +52,7 @@ async function resume(path: string, storage: string) {
   });
 }
 
-/** Files in dist/ are served before this runs. Everything else gets here. */
+/** Files in dist/ are served before this runs, except for the homepage. Everything else gets here. */
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -65,15 +64,28 @@ export default {
     }
     if (pathname.startsWith('/photos/')) return photo(pathname.slice(8), env.STORAGE_URL);
     if (pathname.startsWith('/resume/')) return resume(pathname, env.STORAGE_URL);
-    if (!request.headers.get('Accept')?.includes('text/html')) return notFound();
 
-    // The admin is one app. Its own addresses all open the same page.
-    if (pathname.startsWith('/admin/')) {
+    const live = env.APP_VERSION === 'live';
+    // The admin is one app. Its own addresses all open the same page. The live version has none yet.
+    if (pathname.startsWith('/admin/') && !live) {
+      if (!request.headers.get('Accept')?.includes('text/html')) return notFound();
       return env.ASSETS.fetch(new Request(new URL('/admin/', url), request));
     }
-    const page = await env.ASSETS.fetch(new Request(new URL('/', url), request));
-    return pages.test(pathname)
-      ? page
-      : new Response(page.body, { status: 404, headers: page.headers });
+    const page = await publicPage(request, {
+      store: env.PAGES,
+      code: env.CODE,
+      address: env.SITE_URL,
+      live,
+    });
+    if (page) return page;
+    if (live) return soon(live);
+
+    // Nothing is published on your own computer. The browser draws the saved content instead.
+    if (/\.[a-z0-9]+$/i.test(pathname)) return notFound();
+    const shell = await env.ASSETS.fetch(new Request(new URL('/', url), request));
+    return new Response(shell.body, {
+      status: shell.status,
+      headers: { ...safety(live), 'Content-Type': 'text/html; charset=utf-8' },
+    });
   },
 } satisfies ExportedHandler<Env>;

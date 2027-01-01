@@ -1,0 +1,73 @@
+import { buildSite, type Site } from '@portfolio/content';
+import { expect, test } from 'vitest';
+import { sample } from '../../content/src/sample.ts';
+import { NOT_FOUND, renderSite, type Wake } from './publish.tsx';
+
+const { rows, media } = sample();
+const site = (more: Partial<Site> = {}): Site => ({
+  ...buildSite(rows, media, { photos: '/photos/', form: false }),
+  ...more,
+});
+const make = (s = site()) =>
+  renderSite(s, { address: 'https://example.com', tags: '<script src="/a.js"></script>' });
+const wake = (html = ''): Wake =>
+  JSON.parse(html.match(/id="wake">(.*?)<\/script>/s)?.[1] ?? 'null');
+
+test('every address of the site gets a whole page', () => {
+  const { pages } = make();
+  const paths = ['/', '/projects', '/projects/seed-library', '/gallery', '/gallery/seed-day'];
+  expect(Object.keys(pages)).toEqual(expect.arrayContaining([...paths, NOT_FOUND]));
+  for (const [path, html] of Object.entries(pages)) {
+    expect(html.match(/<h1/g), path).toHaveLength(1);
+    expect(html.match(/<title>/g), path).toHaveLength(1);
+    expect(html, path).toContain('/a.js');
+    expect(wake(html).path).toBe(path);
+  }
+});
+
+test('a page tells search engines and link previews what it is', () => {
+  const s = site();
+  const share = s.pages.flatMap((p) => p.sections).find((x) => x.type === 'hero')?.photo ?? null;
+  const pages = s.pages.map((p) => ({ ...p, share: p.path === '/' ? share : null }));
+  const made = make({ ...s, pages });
+  const html = made.pages['/projects/seed-library'] ?? '';
+  expect(html).toContain('<link rel="canonical" href="https://example.com/projects/seed-library">');
+  expect(html).toMatch(/property="og:title" content="[^"]*Seed Library/);
+  expect(html).toContain('property="og:image" content="https://example.com/photos/');
+  const facts = html.match(/ld\+json">(.*?)<\/script>/s)?.[1];
+  expect(JSON.parse(facts ?? '')['@graph'][0]['@type']).toBe('CreativeWork');
+});
+
+test('pages that should stay out of search engines are not listed', () => {
+  const s = site();
+  const hidden = {
+    ...s,
+    pages: s.pages.map((p) => ({ ...p, searchable: p.path !== '/projects' })),
+  };
+  const { listed, pages } = make(hidden);
+  expect(listed).not.toContain('/projects');
+  expect(listed).not.toContain(NOT_FOUND);
+  expect(pages['/projects']).toContain('name="robots" content="noindex"');
+  expect(pages[NOT_FOUND]).toContain('noindex');
+  expect(make(site({ searchable: false })).listed).toEqual([]);
+});
+
+test('text can not break out of the page', () => {
+  const evil = '</script><script>alert(1)</script>"';
+  const html = make(site({ name: evil })).pages['/'] ?? '';
+  expect(html).not.toContain('<script>alert');
+  expect(wake(html).site.name).toBe(evil);
+});
+
+test('a closed site publishes nothing of its content', () => {
+  for (const status of ['back-soon', 'private'] as const) {
+    const { pages, listed } = make(site({ status }));
+    expect(Object.keys(pages)).toEqual([NOT_FOUND]);
+    expect(listed).toEqual([]);
+    expect(pages[NOT_FOUND]).not.toContain('Seed Library');
+  }
+});
+
+test('the contact form can be left out', () => {
+  expect(make().pages['/']).not.toContain('<form');
+});

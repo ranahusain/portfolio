@@ -11,27 +11,66 @@ const worker = given
     });
 const base = given ?? (await worker.url).href;
 
-const html = { Accept: 'text/html' };
+// An address can fail for a moment, mostly right after new code went online.
+async function get(path) {
+  for (let tries = given ? 8 : 1; ; tries--) {
+    try {
+      return await fetch(new URL(path, base), {
+        headers: { Accept: 'text/html' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch (error) {
+      if (tries <= 1) throw error;
+      await new Promise((done) => setTimeout(done, 1500));
+    }
+  }
+}
+
+const health = await (await get('/api/health')).json();
+const live = health.version === 'live';
+const ready = '<div id="root"><';
 const checks = [
-  ['/', html, 200, 'Hussain Ashraf'],
-  ['/admin/', html, 200, 'Portfolio admin'],
-  ['/admin/any/screen', html, 200, 'Portfolio admin'],
-  ['/api/health', {}, 200, '"ok":true'],
-  ['/api/nothing', {}, 404, 'Not found'],
-  ['/projects/any-name', html, 200, 'Hussain Ashraf'],
-  ['/no-such-page', html, 404, 'Hussain Ashraf'],
-  ['/no-such-file.js', {}, 404, 'Page not found'],
-  ['/photos/no-such-photo.webp', {}, 404, 'Page not found'],
-  // The content is only there online: this computer and GitHub have no key for it.
-  ['/api/site', {}, given ? 200 : 503, given ? '"pages"' : 'Not ready'],
+  ['/api/health', 200, '"ok":true'],
+  ['/api/nothing', 404, 'Not found'],
+  ['/no-such-file.js', 404, 'Page not found'],
+  ['/photos/no-such-photo.webp', 404, 'Page not found'],
+  ['/resume/no-such-resume.pdf', 404, 'Page not found'],
+  ['/icon.svg', 200, '<svg'],
+  ['/admin/any/screen', live ? 404 : 200, live ? ready : 'Portfolio admin'],
+  // The saved content is only there in the test version. This computer and GitHub have no key for it.
+  [
+    '/api/site',
+    live ? 404 : given ? 200 : 503,
+    live ? 'Not found' : given ? '"pages"' : 'Not ready',
+  ],
+  // Online, the pages are published. Here they are drawn in the browser.
+  ['/', 200, given ? ready : 'Hussain Ashraf'],
+  ...(given
+    ? [
+        ['/projects', 200, ready],
+        ['/projects/', 301, ''],
+        ['/no-such-page', 404, ready],
+        ['/robots.txt', 200, live ? 'Sitemap' : 'User-agent'],
+        ['/sitemap.xml', live ? 200 : 404, live ? '<loc>' : 'Page not found'],
+      ]
+    : []),
 ];
 
 let failed = 0;
-for (const [path, headers, status, text] of checks) {
-  const res = await fetch(new URL(path, base), { headers, signal: AbortSignal.timeout(15000) });
+for (const [path, status, text] of checks) {
+  const res = await get(path);
   const ok = res.status === status && (await res.text()).includes(text);
   if (!ok) failed++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${path} ${res.status}`);
+}
+
+// The files that the homepage asks for.
+const page = await (await get('/')).text();
+for (const [, path] of page.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
+  const { status } = await get(path);
+  if (status !== 200) failed++;
+  console.log(`${status === 200 ? 'ok  ' : 'FAIL'} ${path} ${status}`);
 }
 
 await worker?.dispose();

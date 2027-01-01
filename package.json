@@ -14,7 +14,7 @@
     "dev:test": "npm run build && wrangler dev --config apps/api/wrangler.jsonc --env test",
     "dev:site": "vite apps/site",
     "dev:admin": "vite apps/admin",
-    "build": "vite build apps/site && vite build apps/admin",
+    "build": "npm run build:site && vite build apps/admin",
     "format": "biome check --write",
     "lint": "biome check",
     "types": "wrangler types apps/api/worker-configuration.d.ts --config apps/api/wrangler.jsonc",
@@ -23,8 +23,10 @@
     "db": "node scripts/db.mjs",
     "smoke": "node scripts/smoke.mjs",
     "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run smoke",
-    "deploy:test": "npm run build && wrangler deploy --config apps/api/wrangler.jsonc --env test",
-    "deploy:live": "npm run build && wrangler deploy --config apps/api/wrangler.jsonc --env live"
+    "deploy:test": "npm run build && node scripts/deploy.mjs test",
+    "deploy:live": "npm run build:site && node scripts/deploy.mjs live",
+    "build:site": "vite build apps/site && vite build apps/site --ssr src/publish.ts",
+    "publish": "node scripts/publish.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "6.3.1",

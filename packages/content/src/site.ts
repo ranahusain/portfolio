@@ -45,6 +45,8 @@ type Options = {
   resume?: string | null;
   /** Keeps empty places for photos and empty groups, to see the whole design. */
   preview?: boolean;
+  /** The contact form is left out while messages can't be received. */
+  form?: boolean;
 };
 
 const albumTypes = {
@@ -62,7 +64,7 @@ const given = <T>(value: T | null | undefined): value is T => value !== null && 
  * so are facts that are still missing. Nothing else leaves the server.
  */
 export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
-  const { photos, resume = null, preview = false } = options;
+  const { photos, resume = null, preview = false, form: withForm = true } = options;
 
   type Item<K extends Kind> = Content<K> & { id: string; slug: string; parent: string | null };
   const byKind = new Map<string, unknown[]>();
@@ -361,14 +363,15 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
           overlap: c.overlap,
           links: places.filter((p) => p.to !== 'file'),
           files: places.filter((p) => p.to === 'file'),
-          form: form.show
-            ? {
-                fields: form.fields,
-                button: form.button,
-                thanks: form.thanks,
-                failed: form.failed,
-              }
-            : null,
+          form:
+            form.show && withForm
+              ? {
+                  fields: form.fields,
+                  button: form.button,
+                  thanks: form.thanks,
+                  failed: form.failed,
+                }
+              : null,
         };
       }
       case 'all-projects':
@@ -452,6 +455,8 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
     use: page.use,
     title: page.searchTitle || page.name,
     description: page.searchDescription,
+    share: picture(page.sharePicture),
+    searchable: page.searchable,
     sections: all('section')
       .filter((s) => s.parent === page.id)
       .map(section)
@@ -493,6 +498,8 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
       name: p.name,
       title: found.searchTitle || p.name,
       description: found.searchDescription || p.summary,
+      share: picture(found.sharePicture),
+      searchable: found.searchable,
       blocks: found.blocks
         .filter((b) => !b.hidden)
         .map(block)
@@ -509,6 +516,11 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
   const email = all('social-link').find((s) => s.link.to === 'email');
   return {
     name: settings.siteName,
+    /** Off keeps the whole site out of search engines. */
+    searchable: one('sharing').searchable,
+    icon: picture(one('sharing').icon)?.src ?? null,
+    /** Where else this person is, for search engines. */
+    profiles: all('social-link').flatMap((s) => (s.link.to === 'web' ? [s.link.address] : [])),
     status: settings.status,
     backSoon: settings.backSoon,
     notFound: { ...settings.notFound, button: go(settings.notFound.button) },

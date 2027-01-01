@@ -132,6 +132,10 @@ export function PrivatePage({
   );
 }
 
+/** The title for the browser tab and for search engines. */
+export const wholeTitle = (site: Site, title: string) =>
+  title.includes(site.name) ? title : `${title}, ${site.name}`;
+
 /** What belongs to an address. */
 export function find(site: Site, address: string): Found {
   const path = tidy(address);
@@ -167,7 +171,7 @@ type Found = { title: string; description: string; content: ReactNode };
 
 export function Page({ site, path }: { site: Site; path: string }) {
   const { title, description, content } = find(site, path);
-  const whole = title.includes(site.name) ? title : `${title}, ${site.name}`;
+  const whole = site.status === 'online' ? wholeTitle(site, title) : site.name;
 
   useEffect(() => {
     document.title = whole;

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./publish": "./src/publish.tsx",
     "./stack3d": "./src/stack3d.ts",
     "./stack.webp": "./src/stack.webp",
     "./tokens.css": "./src/tokens.css",

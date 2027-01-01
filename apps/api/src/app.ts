@@ -3,6 +3,8 @@ import express from 'express';
 
 export type AppInfo = {
   version: 'local' | 'test' | 'live';
+  /** The mark of the code that is running. */
+  code: string;
   /** Reads the whole website from the database. Not given to the live version. */
   site?: () => Promise<Site>;
 };
@@ -18,10 +20,10 @@ export function createApp(info: AppInfo) {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, version: info.version });
+    res.json({ ok: true, version: info.version, code: info.code });
   });
 
-  // Until pages are published as ready HTML, the test version reads its unpublished content here.
+  // The admin trial, and the website on your own computer, read the saved content here.
   const { site } = info;
   if (site) {
     app.get('/api/site', async (_req, res) => {

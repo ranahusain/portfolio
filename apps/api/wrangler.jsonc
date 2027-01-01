@@ -5,21 +5,38 @@
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": { "directory": "../../dist", "binding": "ASSETS" },
-  "vars": { "APP_VERSION": "local", "STORAGE_URL": "" },
+  "assets": {
+    "directory": "../../dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/", "/index.html"]
+  },
+  // CODE is filled in by "npm run deploy". It ties the published pages to the code they were made for.
+  "vars": {
+    "APP_VERSION": "local",
+    "CODE": "",
+    "SITE_URL": "http://localhost:8787",
+    "STORAGE_URL": ""
+  },
   "kv_namespaces": [{ "binding": "PAGES" }],
   "env": {
     "test": {
       "name": "portfolio-test",
       "vars": {
         "APP_VERSION": "test",
+        "CODE": "",
+        "SITE_URL": "https://portfolio-test.hussainashraf.workers.dev",
         "STORAGE_URL": "https://br-rapid-thunder-bhwod2ji.storage.c-10.eu-central-1.aws.neon.tech"
       },
       "kv_namespaces": [{ "binding": "PAGES", "id": "55d106209c234eb0b62337160c18b9aa" }]
     },
     "live": {
       "name": "portfolio",
-      "vars": { "APP_VERSION": "live", "STORAGE_URL": "" },
+      "vars": {
+        "APP_VERSION": "live",
+        "CODE": "",
+        "SITE_URL": "https://portfolio.hussainashraf.workers.dev",
+        "STORAGE_URL": "https://br-holy-star-bhnlcdim.storage.c-10.eu-central-1.aws.neon.tech"
+      },
       "kv_namespaces": [{ "binding": "PAGES" }]
     }
   }

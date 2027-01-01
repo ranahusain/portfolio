@@ -59,6 +59,6 @@ jobs:
         run: npm ci
       - if: steps.ready.outputs.yes
         run: npm run ${{ inputs.live && 'deploy:live' || 'deploy:test' }}
-      - name: Check the online test version
-        if: steps.ready.outputs.yes && !inputs.live
-        run: npm run smoke -- https://portfolio-test.capthussain2point0.workers.dev
+      - name: Check the website
+        if: steps.ready.outputs.yes
+        run: npm run smoke -- https://${{ inputs.live && 'portfolio' || 'portfolio-test' }}.hussainashraf.workers.dev
