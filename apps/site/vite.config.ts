@@ -9,6 +9,8 @@ export default defineConfig(({ isSsrBuild }) => ({
   build: {
     outDir: isSsrBuild ? '../../dist-pages' : '../../dist',
     emptyOutDir: true,
+    // The safety rules of the site allow files, not data inside the styles.
+    assetsInlineLimit: 0,
     copyPublicDir: !isSsrBuild,
   },
   // API calls go to "npm run dev", which runs the Worker on this port.

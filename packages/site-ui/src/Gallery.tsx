@@ -54,6 +54,8 @@ function useViewer(slots: Slot[]) {
   const buttons = useRef(new Map<number, HTMLButtonElement>());
   const touch = useRef<number | null>(null);
   const [at, setAt] = useState(0);
+  // The large photo is only loaded for someone who opens it.
+  const [used, setUsed] = useState(false);
   const shown = slots.flatMap((s, i) => (s.picture ? [{ ...s, picture: s.picture, i }] : []));
   const now = shown[at];
 
@@ -64,7 +66,10 @@ function useViewer(slots: Slot[]) {
     const n = shown.findIndex((s) => s.i === i);
     await load(shown[n]?.picture);
     moving(small(i), () => {
-      flushSync(() => setAt(n));
+      flushSync(() => {
+        setAt(n);
+        setUsed(true);
+      });
       dialog.current?.showModal();
       return large.current?.querySelector('img') ?? null;
     });
@@ -142,7 +147,7 @@ function useViewer(slots: Slot[]) {
         <Icon name="close" />
       </button>
       <div ref={large} className="viewer-photo">
-        <Photo key={now.picture.src} picture={now.picture} sizes="100vw" first />
+        {used && <Photo key={now.picture.src} picture={now.picture} sizes="100vw" first />}
       </div>
       {shown.length > 1 && (
         <>

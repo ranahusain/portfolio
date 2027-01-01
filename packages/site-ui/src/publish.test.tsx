@@ -68,6 +68,11 @@ test('a closed site publishes nothing of its content', () => {
   }
 });
 
+test('only the photo at the top loads at once', () => {
+  const html = make().pages['/'] ?? '';
+  expect(html.match(/<img[^>]*loading="eager"/g)).toHaveLength(1);
+});
+
 test('the contact form can be left out', () => {
   expect(make().pages['/']).not.toContain('<form');
 });
