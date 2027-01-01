@@ -116,10 +116,26 @@ async function sendAll(links: string[], bodies: Blob[], onPart: (part: number) =
   );
 }
 
+/** Asks again when no answer came, because some connections drop a call now and then. */
+async function askAgain<T>(path: string, body: object): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await ask<T>(path, body);
+    } catch (error) {
+      if (nameOf(error) !== 'offline' || tries === 5) throw error;
+      await wait(1000 * 2 ** (tries - 1));
+    }
+  }
+}
+
+/** Files that are in the storage already, and only miss the last call. */
+const arrived = new WeakMap<Blob, string>();
+
 const reasons: Record<string, string> = {
   offline: 'The connection dropped.',
   full: 'Storage is full. Delete files you don’t use for good, then try again.',
   signed_out: 'You are signed out. Sign in, then try again.',
+  no_answer: 'The file is sent, but the website did not answer. Try again to finish.',
   not_arrived: 'The file didn’t arrive completely.',
   bad_file: 'The picture is too large, even after making it smaller.',
 };
@@ -131,6 +147,22 @@ export async function uploadPicture(
   name: string,
   { description = '', onStep }: { description?: string; onStep?: (step: Step) => void } = {},
 ): Promise<Media> {
+  const finish = async (id: string) => {
+    onStep?.({ state: 'sending', part: 1 });
+    const done = addFile(await askAgain<ServerFile>(`/upload/${id}/done`, {}));
+    arrived.delete(file);
+    return done;
+  };
+  const before = arrived.get(file);
+  if (before) {
+    try {
+      return await finish(before);
+    } catch (error) {
+      if (nameOf(error) === 'offline') throw new Error(reasons.no_answer);
+      // The server doesn't know it any more. Then it starts from the beginning.
+      arrived.delete(file);
+    }
+  }
   onStep?.({ state: 'shrinking', part: 0 });
   const made = await makeSizes(file).catch(() => {
     throw new Error('It didn’t open. Check the file and try again.');
@@ -144,7 +176,7 @@ export async function uploadPicture(
   }
   try {
     onStep?.({ state: 'sending', part: 0 });
-    const { id, links } = await ask<{ id: string; links: string[] }>('/upload', {
+    const { id, links } = await askAgain<{ id: string; links: string[] }>('/upload', {
       name,
       description,
       type,
@@ -154,9 +186,11 @@ export async function uploadPicture(
       original: { type, bytes: copy.size },
     });
     await sendAll(links, bodies, (part) => onStep?.({ state: 'sending', part }));
-    return addFile(await ask<ServerFile>(`/upload/${id}/done`, {}));
+    arrived.set(file, id);
+    return await finish(id);
   } catch (error) {
-    const why = error instanceof Error && error.message === 'offline' ? 'offline' : nameOf(error);
+    const lost = error instanceof Error && error.message === 'offline';
+    const why = lost ? (arrived.has(file) ? 'no_answer' : 'offline') : nameOf(error);
     throw new Error(reasons[why] ?? 'The upload didn’t work. Try again.');
   }
 }
