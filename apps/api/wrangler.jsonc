@@ -15,7 +15,8 @@
     "APP_VERSION": "local",
     "CODE": "",
     "SITE_URL": "http://localhost:8787",
-    "STORAGE_URL": ""
+    "STORAGE_URL": "",
+    "AUTH_URL": ""
   },
   "kv_namespaces": [{ "binding": "PAGES" }],
   "env": {
@@ -25,7 +26,8 @@
         "APP_VERSION": "test",
         "CODE": "",
         "SITE_URL": "https://portfolio-test.hussainashraf.workers.dev",
-        "STORAGE_URL": "https://br-rapid-thunder-bhwod2ji.storage.c-10.eu-central-1.aws.neon.tech"
+        "STORAGE_URL": "https://br-rapid-thunder-bhwod2ji.storage.c-10.eu-central-1.aws.neon.tech",
+        "AUTH_URL": "https://ep-bitter-night-bhivdzm0.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth"
       },
       "kv_namespaces": [{ "binding": "PAGES", "id": "55d106209c234eb0b62337160c18b9aa" }]
     },
@@ -35,7 +37,8 @@
         "APP_VERSION": "live",
         "CODE": "",
         "SITE_URL": "https://portfolio.hussainashraf.workers.dev",
-        "STORAGE_URL": "https://br-holy-star-bhnlcdim.storage.c-10.eu-central-1.aws.neon.tech"
+        "STORAGE_URL": "https://br-holy-star-bhnlcdim.storage.c-10.eu-central-1.aws.neon.tech",
+        "AUTH_URL": "https://ep-empty-frost-bhm7j4m0.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth"
       },
       "kv_namespaces": [{ "binding": "PAGES", "id": "3b0e8f42b6d54721a6f7b5d7b8715c39" }]
     }

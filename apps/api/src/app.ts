@@ -1,12 +1,17 @@
 import type { Site } from '@portfolio/content';
 import express from 'express';
+import { admin, type Tools } from './admin';
 
 export type AppInfo = {
   version: 'local' | 'test' | 'live';
   /** The mark of the code that is running. */
   code: string;
-  /** Reads the whole website from the database. Not given to the live version. */
+  /** The draft of the whole website. Only on your own computer. */
   site?: () => Promise<Site>;
+  /** The draft behind a private link, or null when the link is off. */
+  preview?: (code: string) => Promise<Site | null>;
+  /** Without these there is no admin. */
+  tools?: Tools;
 };
 
 /** The Express app. It gets its settings from outside, so tests can run it in plain Node. */
@@ -23,8 +28,23 @@ export function createApp(info: AppInfo) {
     res.json({ ok: true, version: info.version, code: info.code });
   });
 
-  // The admin trial, and the website on your own computer, read the saved content here.
-  const { site } = info;
+  const { site, preview, tools } = info;
+  if (tools) app.use('/api/admin', admin(tools));
+
+  if (preview) {
+    app.get('/api/preview/:code', async (req, res) => {
+      const found = await preview(req.params.code).catch((error) => {
+        console.error('The preview could not be read', error);
+        return undefined;
+      });
+      if (found === undefined) return void res.status(503).json({ error: 'Not ready' });
+      if (!found) return void res.status(404).json({ error: 'Closed' });
+      res.json(found);
+    });
+  }
+
+  // The website on your own computer reads the saved content here.
+
   if (site) {
     app.get('/api/site', async (_req, res) => {
       try {

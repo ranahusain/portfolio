@@ -13,6 +13,8 @@ export default defineConfig(({ isSsrBuild }) => ({
     assetsInlineLimit: 0,
     copyPublicDir: !isSsrBuild,
   },
+  // The page program also runs in the browser of the admin, so everything it needs is inside.
+  ssr: { target: 'webworker', noExternal: true },
   // API calls go to "npm run dev", which runs the Worker on this port.
   server: { proxy: { '/api': 'http://localhost:8787' } },
 }));

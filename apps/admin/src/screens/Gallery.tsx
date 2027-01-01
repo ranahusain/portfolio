@@ -42,7 +42,6 @@ import {
 } from 'lucide-react';
 import { type CSSProperties, type ReactNode, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import { exampleAlbums } from '../store/examples.ts';
 import { count, slugFrom } from '../store/names.ts';
 import {
   add,
@@ -251,7 +250,6 @@ const photoLook = (m: Media): CSSProperties => ({
 function Albums({ onUpload }: { onUpload: () => void }) {
   const { draft } = useStore();
   const create = useCreate();
-  const toast = useToast();
   const [type, setType] = useTab<string>('all', 'type');
   const albums = itemsOf(draft, 'album');
   const shown = albums.filter((a) => type === 'all' || a.data.type === type);
@@ -270,16 +268,6 @@ function Albums({ onUpload }: { onUpload: () => void }) {
             New album
           </Button>
         </div>
-        <TextButton
-          onClick={() => {
-            change(exampleAlbums(getState()));
-            toast({
-              text: 'Example albums added, with plain colours for photos. They stay in this trial.',
-            });
-          }}
-        >
-          Try it with example albums
-        </TextButton>
       </Empty>
     );
   }

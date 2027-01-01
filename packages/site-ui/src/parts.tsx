@@ -4,6 +4,8 @@ import type { CSSProperties, ReactNode } from 'react';
 /** The parts that every section uses. */
 
 const outside = (href: string) => /^https?:/.test(href);
+/** A file to read gets its own tab, so the website stays open. */
+const toRead = (href: string) => href.endsWith('.pdf?open');
 
 export function Anchor({
   href,
@@ -15,7 +17,12 @@ export function Anchor({
   children: ReactNode;
 }) {
   return (
-    <a href={href} className={className} {...(outside(href) && { rel: 'noopener' })}>
+    <a
+      href={href}
+      className={className}
+      {...(outside(href) && { rel: 'noopener' })}
+      {...(toRead(href) && { rel: 'noopener', target: '_blank' })}
+    >
       {children}
     </a>
   );

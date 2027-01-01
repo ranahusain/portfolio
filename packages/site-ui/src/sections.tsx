@@ -2,7 +2,7 @@ import type { Site, SiteSection } from '@portfolio/content';
 import { useState } from 'react';
 import { Added } from './Added.tsx';
 import { ContactForm } from './ContactForm.tsx';
-import { Collage } from './Gallery.tsx';
+import { Collage, useViewer } from './Gallery.tsx';
 import { Albums, AllProjects } from './Lists.tsx';
 import { Project, ProjectPair } from './Project.tsx';
 import { Anchor, Button, Photo, TextLink, Words } from './parts.tsx';
@@ -170,29 +170,52 @@ function Experience({ s }: { s: Of<'experience'> }) {
 }
 
 function Recognition({ s }: { s: Of<'recognition'> }) {
+  const { highlight, shown, groups } = s;
+  // Every certificate opens large, and the arrows go from one to the next.
+  const slots = [
+    ...(highlight?.photo ? [{ picture: highlight.photo, caption: highlight.title }] : []),
+    ...shown.map((a) => ({ picture: a.picture, caption: [a.title, a.from].join(', ') })),
+  ];
+  const { button, viewer } = useViewer(slots);
+  const first = highlight?.photo ? 1 : 0;
+  const papers = slots.map((slot, n) =>
+    button(slot, n, '(width < 640px) 100vw, (width < 1024px) 50vw, 560px'),
+  );
   return (
-    <Section look={s} name={`recognition ${s.highlight?.photo ? 'recognition-photo' : ''}`}>
-      {s.highlight && (
+    <Section look={s} name="recognition">
+      <h2 className="t-h1">{s.heading}</h2>
+      {highlight && (
         <div
           className="honour"
-          data-tone={s.highlight.background}
-          data-dark={['forest', 'moss'].includes(s.highlight.background) || undefined}
+          data-tone={highlight.background}
+          data-dark={['forest', 'moss'].includes(highlight.background) || undefined}
+          data-photo={highlight.photo ? '' : undefined}
         >
-          <h3 className="t-display">{s.highlight.title}</h3>
-          {s.highlight.text && <p>{s.highlight.text}</p>}
+          <div className="honour-words">
+            <h3 className="t-display">{highlight.title}</h3>
+            {highlight.text && <p>{highlight.text}</p>}
+          </div>
+          {highlight.photo && papers[0]}
         </div>
       )}
-      {s.highlight?.photo && (
-        <Photo
-          picture={s.highlight.photo}
-          sizes="(width < 640px) 100vw, (width < 1024px) 50vw, 380px"
-          className="honour-photo"
-        />
+      {shown.length > 0 && (
+        <ul className="papers">
+          {shown.map((a, n) => (
+            <li key={a.id} className="paper">
+              {papers[first + n]}
+              <div>
+                <h3 className="t-h3">{a.title}</h3>
+                {a.from && <p className="t-small soft">{a.from}</p>}
+                {a.text && <p>{a.text}</p>}
+                {a.href && <TextLink text="Check it" href={a.href} />}
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
-      <div className="honours">
-        <h2 className="t-h2">{s.heading}</h2>
-        <dl>
-          {s.groups.map((g) => (
+      {groups.length > 0 && (
+        <dl className="honours">
+          {groups.map((g) => (
             <div key={g.name}>
               <dt className="t-h3">{g.name}</dt>
               {g.awards.map((a) => (
@@ -209,7 +232,8 @@ function Recognition({ s }: { s: Of<'recognition'> }) {
             </div>
           ))}
         </dl>
-      </div>
+      )}
+      {viewer}
     </Section>
   );
 }

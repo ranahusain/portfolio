@@ -35,15 +35,26 @@ export type Trashed = {
   message?: Message;
   media?: Media;
 };
-export type Version = { id: string; number: number; when: string; note: string; items: Item[] };
+export type Version = {
+  id: string;
+  number: number;
+  when: string;
+  note: string;
+  /** How many things changed. */
+  count: number;
+  /** The number of the version that came back with this one. */
+  restored: number | null;
+  /** Read when you open it. */
+  items?: Item[];
+};
 export type Resume = { id: string; name: string; file: string; added: string; pages: string };
 export type Backup = { id: string; when: string; items: Item[] };
 
-/** Everything that is kept in this browser. */
+/** Everything the screens work with. */
 export type State = {
   /** What you are editing. */
   draft: Item[];
-  /** What visitors see. In the trial, only the preview knows about it. */
+  /** What visitors see. */
   live: Item[];
   media: Media[];
   messages: Message[];

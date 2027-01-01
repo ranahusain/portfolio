@@ -51,7 +51,7 @@ export function useTestMessage() {
       ],
     });
     toast({
-      text: 'A test message is in your inbox here. No email is sent in the trial.',
+      text: 'A test message is in your inbox here. No email is sent yet.',
       action: 'Open it',
       onAction: () => go(`/messages/${id}`),
     });

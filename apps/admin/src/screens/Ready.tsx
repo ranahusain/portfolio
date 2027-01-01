@@ -1,11 +1,16 @@
 import { Bone, Button, Notice } from '@portfolio/admin-ui';
-import type { ReactNode } from 'react';
-import { startOver, tryAgain, useStore } from '../store/store.ts';
+import { type ReactNode, useEffect } from 'react';
+import { Navigate } from 'react-router';
+import { start, tryAgain, useStore } from '../store/store.ts';
 
 /** Shows the admin when the content is there, and what to do when it is not. */
 export function Ready({ children }: { children: ReactNode }) {
-  const { loading } = useStore();
+  const { loading, draft } = useStore();
+  useEffect(start, []);
   if (loading === 'ready') return children;
+  if (loading === 'signed-out') {
+    return <Navigate replace to={draft.length ? '/sign-in?state=signed-out' : '/sign-in'} />;
+  }
   if (loading === 'loading') {
     return (
       <main className="mx-auto flex max-w-xl flex-col gap-4 px-5 py-24" aria-busy="true">
@@ -28,7 +33,6 @@ export function Ready({ children }: { children: ReactNode }) {
         <Button look="main" onClick={tryAgain}>
           Check again
         </Button>
-        <Button onClick={startOver}>Start the trial again</Button>
       </div>
     </main>
   );

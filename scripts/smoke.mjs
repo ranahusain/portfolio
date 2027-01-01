@@ -38,12 +38,10 @@ const checks = [
   ['/resume/no-such-resume.pdf', 404, 'Page not found'],
   ['/icon.svg', 200, '<svg'],
   ['/admin/any/screen', live ? 404 : 200, live ? ready : 'Portfolio admin'],
-  // The saved content is only there in the test version. This computer and GitHub have no key for it.
-  [
-    '/api/site',
-    live ? 404 : given ? 200 : 503,
-    live ? 'Not found' : given ? '"pages"' : 'Not ready',
-  ],
+  // The draft is only for you. This computer and GitHub have no key for it.
+  ['/api/site', given ? 404 : 503, given ? 'Not found' : 'Not ready'],
+  ['/api/admin/content', given && !live ? 401 : 404, given && !live ? 'signed_out' : 'Not found'],
+  ['/api/preview/no-such-preview-link', 404, given && !live ? 'Closed' : 'Not found'],
   // Online, the pages are published. Here they are drawn in the browser.
   ['/', 200, given ? ready : 'Hussain Ashraf'],
   ...(given

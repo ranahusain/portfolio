@@ -250,7 +250,7 @@ describe('small rules', () => {
     const id = await add('role', 'a');
     await db.query('update items set hidden = true where id = $1', [id]);
     await db.query('update items set position = 4 where id = $1', [id]);
-    expect((await item(id)).revision).toBe(2);
+    expect((await item(id)).revision).toBe(3);
   });
 
   it('allows one address once, one main resume and one admin', async () => {
@@ -290,5 +290,112 @@ describe('app role', () => {
     await db.exec('create role stranger; set role stranger');
     await expect(db.query('select * from messages')).rejects.toThrow('permission denied');
     await expect(db.query('select publish_start()')).rejects.toThrow('permission denied');
+  });
+});
+
+describe('the admin', () => {
+  const save = async (rows: object[], gone: object[] = []) =>
+    (
+      await one('select save_items($1, $2) as r', [
+        JSON.stringify(
+          rows.map((r) => ({
+            kind: 'role',
+            parent_id: null,
+            slug: null,
+            position: 1,
+            hidden: false,
+            data: {},
+            note: '',
+            deleted: null,
+            revision: 0,
+            ...r,
+          })),
+        ),
+        JSON.stringify(gone),
+      ])
+    ).r;
+  const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+  const these = async (changes: object[]) => {
+    const build = await one('select * from publish_these($1, $2)', [
+      JSON.stringify(changes),
+      'A note',
+    ]);
+    await db.query('select publish_finish($1)', [build.id]);
+    return build;
+  };
+
+  it('saves new items and edits, and keeps an edit from another device', async () => {
+    expect((await save([{ id: id(1), data: { title: 'One' } }])).saved).toEqual({ [id(1)]: 1 });
+    expect((await save([{ id: id(1), data: { title: 'Two' }, revision: 1 }])).saved).toEqual({
+      [id(1)]: 2,
+    });
+    const late = await save([{ id: id(1), data: { title: 'Three' }, revision: 1 }]);
+    expect(late.saved).toEqual({});
+    expect(late.conflicts[0]).toMatchObject({ revision: 2, data: { title: 'Two' } });
+    // The same thing sent twice is not a clash.
+    expect((await save([{ id: id(1), data: { title: 'Two' }, revision: 1 }])).conflicts).toEqual(
+      [],
+    );
+  });
+
+  it('takes items in any order, and lets two of them swap addresses', async () => {
+    await save([
+      { id: id(1), kind: 'section', parent_id: id(2) },
+      { id: id(2), kind: 'page', slug: 'a' },
+      { id: id(3), kind: 'page', slug: 'b' },
+    ]);
+    await save([
+      { id: id(2), kind: 'page', slug: 'b', revision: 1 },
+      { id: id(3), kind: 'page', slug: 'a', revision: 1 },
+    ]);
+    expect((await item(id(2))).slug).toBe('b');
+    await expect(save([{ id: id(4), kind: 'page', slug: 'a' }])).rejects.toThrow(
+      'items_slug_taken',
+    );
+  });
+
+  it('forgets a thing for good only when nothing else needs it', async () => {
+    await save([{ id: id(1), kind: 'skill-layer' }, { id: id(2) }, { id: id(3) }]);
+    await save([{ id: id(4), kind: 'tool', parent_id: id(1) }]);
+    await these([{ id: id(3) }]);
+    await save(
+      [],
+      [1, 2, 3].map((n) => ({ id: id(n), revision: 1 })),
+    );
+    expect(await item(id(2))).toBeUndefined();
+    expect((await item(id(1))).deleted_at).not.toBeNull();
+    expect((await item(id(3))).deleted_at).not.toBeNull();
+    expect((await item(id(4))).deleted_at).toBeNull();
+  });
+
+  it('publishes only the chosen changes, and a new order on its own', async () => {
+    await save([
+      { id: id(1), position: 1, data: { title: 'One' } },
+      { id: id(2), position: 2, data: { title: 'Two' } },
+    ]);
+    expect((await these([{ id: id(1) }, { id: id(2) }])).note).toBe('A note');
+    await save([
+      { id: id(1), position: 3, data: { title: 'One, new' }, revision: 1 },
+      { id: id(2), position: 2, data: { title: 'Two, new' }, revision: 1 },
+      { id: id(3), position: 2.5, data: { title: 'Between' } },
+    ]);
+    const titles = async () => (await live()).map((i) => i.data.title);
+    await these([{ id: 'order:role:' }]);
+    expect(await titles()).toEqual(['Two', 'One']);
+    await these([{ id: id(3) }, { id: id(1), data: { title: 'Without a link' } }]);
+    expect(await titles()).toEqual(['Two', 'Between', 'Without a link']);
+    expect((await item(id(1))).draft.title).toBe('One, new');
+  });
+
+  it('publishes a removal together with what was inside', async () => {
+    await save([
+      { id: id(1), kind: 'page', slug: 'a' },
+      { id: id(2), kind: 'section', parent_id: id(1) },
+      { id: id(3) },
+    ]);
+    await these([1, 2, 3].map((n) => ({ id: id(n) })));
+    await trash(id(1));
+    await these([{ id: id(1) }]);
+    expect((await live()).map((i) => i.id)).toEqual([id(3)]);
   });
 });

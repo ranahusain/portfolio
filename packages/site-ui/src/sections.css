@@ -581,56 +581,75 @@
 
 .recognition {
   --top: 150px;
-  --bottom: 140px;
-  display: grid;
-  grid-template-columns: minmax(0, 520fr) minmax(0, 680fr);
-  gap: 80px;
-  align-items: start;
+  --bottom: 150px;
 }
 .honour {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 18px;
-  min-height: 470px;
-  padding: 56px 48px;
+  display: grid;
+  align-items: center;
+  min-height: 400px;
+  margin-top: 56px;
+  padding: 56px 64px;
   border-radius: 120px 16px;
 }
+.honour-words {
+  display: grid;
+  gap: 20px;
+}
 .honour p {
-  max-width: 400px;
+  max-width: 420px;
 }
-/* The certificate mirrors the card, and both have the same height. */
-.recognition-photo {
-  grid-template-columns: minmax(0, 470fr) minmax(0, 340fr) minmax(0, 380fr);
-  gap: 24px;
-  align-items: stretch;
+.honour[data-photo] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 64px;
+  padding: 40px 40px 40px 64px;
 }
-.recognition-photo .honour {
-  min-height: 490px;
-  padding-inline: 40px;
-}
-.honour-photo {
+.recognition .place-box {
   width: 100%;
-  height: 100%;
-  /* The card decides the height. */
-  contain: size;
-  /* Where the photo is narrow, the start of the university name stays in view. */
-  object-position: 0% 50%;
-  border-radius: 16px 120px;
+  height: auto;
+  border-radius: 12px 80px;
 }
-.recognition-photo .honours {
-  padding-left: 32px;
+.honour .place-box {
+  aspect-ratio: 5 / 4;
 }
-.recognition-photo .honours dl > div {
-  display: block;
+.papers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 72px 64px;
+  margin: 72px 0 0;
+  padding: 0;
+  list-style: none;
 }
-.recognition-photo .honours dd {
-  margin-top: 14px;
+.paper {
+  display: grid;
+  grid-template-columns: minmax(0, 300fr) minmax(0, 260fr);
+  gap: 32px;
+  align-items: center;
 }
-.recognition > .honours:only-child {
-  grid-column: 1 / -1;
+.paper .place-box {
+  aspect-ratio: 8 / 7;
+  border-radius: 36px 10px;
+  /* White paper on a light page needs an edge. */
+  border: 1px solid var(--line);
 }
-.honours dl > div {
+.paper > div {
+  display: grid;
+  gap: 8px;
+}
+.paper p + p {
+  margin-top: 8px;
+}
+/* On a small laptop the words go under the picture. */
+@media (width < 1240px) {
+  .paper {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    align-content: start;
+  }
+}
+.honours {
+  margin: 72px 0 0;
+}
+.honours > div {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
   column-gap: 40px;
@@ -640,7 +659,8 @@
 .honours dd {
   grid-column: 2;
 }
-.honours .text-link {
+.honours .text-link,
+.paper .text-link {
   min-height: 28px;
   font: inherit;
 }
@@ -861,7 +881,8 @@
   .hero .buttons {
     margin-top: 24px;
   }
-  .hero .button-second {
+  /* The header has the last one too. */
+  .hero .button-second + .button-second {
     display: none;
   }
   .portrait {
@@ -1109,50 +1130,29 @@
   }
 
   .recognition {
-    grid-template-columns: minmax(0, 350fr) minmax(0, 368fr);
-    gap: 36px;
+    --top: 90px;
+    --bottom: 90px;
   }
   .honour {
-    min-height: 320px;
+    min-height: 300px;
+    margin-top: 36px;
     padding: 36px;
-    gap: 12px;
-    border-radius: 56px 10px;
+    border-radius: 72px 12px;
   }
   .honour .t-display {
     font: var(--h1);
     letter-spacing: var(--h1-tight);
   }
-  .honours dl {
-    margin-top: 16px;
+  .honour[data-photo] {
+    gap: 36px;
+    padding: 28px 28px 28px 36px;
   }
-  .honours dl > div {
-    display: block;
-    padding-block: 20px;
-    border-top: 1px solid var(--line);
-    border-bottom: 0;
+  .papers {
+    gap: 36px;
+    margin-top: 48px;
   }
-  .honours dd {
-    margin-top: 4px;
-    font: var(--small);
-  }
-  .recognition-photo {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px;
-  }
-  .recognition-photo .honour {
-    min-height: 400px;
-    padding-inline: 36px;
-  }
-  .honour-photo {
-    border-radius: 10px 56px;
-  }
-  .recognition-photo .honours {
-    grid-column: 1 / -1;
-    margin-top: 20px;
-    padding: 0;
-  }
-  .recognition-photo .honours dd {
-    margin-top: 4px;
+  .honours {
+    margin-top: 48px;
   }
 
   .beyond {
@@ -1255,7 +1255,7 @@
     gap: 20px;
     margin-top: 20px;
   }
-  .hero .button-second {
+  .hero .button-second + .button-second {
     display: flex;
   }
   .portrait {
@@ -1469,55 +1469,41 @@
   }
 
   .recognition {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
+    --top: 72px;
+    --bottom: 72px;
   }
   .honour {
-    min-height: 256px;
-    padding: 32px 28px;
-    gap: 10px;
-    border-radius: 84px 12px;
+    min-height: 240px;
+    margin-top: 28px;
+    padding: 32px 24px;
+    border-radius: 64px 12px;
   }
   .honour .t-display {
     font: var(--display);
     letter-spacing: var(--display-tight);
   }
-  .recognition-photo {
+  .honour[data-photo] {
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: 28px;
+    padding: 40px 20px 20px;
   }
-  .recognition-photo .honour {
-    min-height: 256px;
-    padding-inline: 28px;
+  .honour-words {
+    gap: 12px;
+    padding-inline: 8px;
   }
-  .honour-photo {
-    contain: none;
-    height: auto;
-    aspect-ratio: 4 / 5;
-    border-radius: 12px 84px;
+  .recognition .honour .place-box {
+    border-radius: 12px 52px;
   }
-  .recognition-photo .honours {
-    margin-top: 0;
+  .papers {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 48px;
   }
-  .honour ~ .honours h2 {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .honours dl {
-    display: grid;
-    gap: 24px;
-    margin: 0;
-  }
-  .honours dl > div {
-    padding: 0;
-    border: 0;
+  .honours > div {
+    display: block;
+    padding-block: 20px;
   }
   .honours dd {
     margin-top: 6px;
-    font: var(--body);
   }
 
   .beyond {

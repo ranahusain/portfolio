@@ -1,0 +1,24 @@
+import { json, Router } from 'express';
+import { content } from './content';
+import { openDoors, ownSite } from './door';
+import { publishing } from './publish';
+import { failed, Refused, type Tools } from './tools';
+
+export type { Tools } from './tools';
+
+/** Everything under /api/admin. The order matters: what comes after the doors needs a session. */
+export function admin(tools: Tools) {
+  const router = Router();
+  router.use((req, _res, next) => {
+    if (!ownSite(req, tools.address)) throw new Refused(403, 'other_site');
+    next();
+  });
+  const small = json({ limit: '200kb' });
+  // Saving can be larger, and reads its own request.
+  router.use((req, res, next) => (req.path === '/save' ? next() : small(req, res, next)));
+  openDoors(router, tools);
+  content(router, tools);
+  publishing(router, tools);
+  router.use(failed);
+  return router;
+}

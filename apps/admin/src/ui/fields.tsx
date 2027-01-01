@@ -259,7 +259,7 @@ export function DateField({
         type="button"
         className="input w-full text-left"
         data-wrong={wrong ? true : undefined}
-        aria-label={`${label}: ${value ? dateText(value) : 'not chosen'}`}
+        aria-label={`${label}: ${value ? dateText(value, 'short') : 'Month, year'}`}
         onClick={() => setOpen(true)}
       >
         <Icon of={Calendar} />
@@ -340,7 +340,7 @@ function LinkDialog({
           : value?.to === 'project'
             ? value.project.item
             : value?.to === 'file'
-              ? value.file === 'main-resume'
+              ? typeof value.file === 'string'
                 ? value.file
                 : value.file.media
               : '';
@@ -354,14 +354,18 @@ function LinkDialog({
         .map((s) => [s.id, `${p.data.name}: ${titleOf(s as Item, draft)}`] as const),
     ),
     project: itemsOf(draft, 'project').map((p) => [p.id, p.data.name]),
-    file: [['main-resume', 'Main resume'], ...media.map((m) => [m.id, m.name] as const)],
+    file: [
+      ['open-resume', 'Resume, to read it'],
+      ['main-resume', 'Resume, to download it'],
+      ...media.map((m) => [m.id, m.name] as const),
+    ],
   };
   const typed = goal.trim();
   const made: unknown =
     to === 'web' || to === 'email'
       ? { to, address: typed }
       : to === 'file'
-        ? { to, file: goal === 'main-resume' ? goal : { media: goal } }
+        ? { to, file: goal.endsWith('-resume') ? goal : { media: goal } }
         : { to, [to]: { item: goal } };
   const read = linkRule.safeParse(made);
   const wrong =

@@ -33,7 +33,14 @@ Needs Node 24.
 
 ## Admin
 
-All screens are built. For now they are a trial: changes stay in the browser and nothing is sent or published. `/admin/all-screens` lists every screen.
+At `/admin/`, in the test version only for now. One account signs in with a username and password. Neon Auth keeps the password.
+
+- Typing saves a draft in the database. Without internet it waits in the browser and is sent later. If two devices change the same field, the admin asks which one to keep.
+- Publishing takes a snapshot, and the browser makes the pages and uploads them. The website switches to them only when every page has arrived.
+- History keeps every published version, and can bring one back.
+- A private link (`/p/...`) shows the draft for 7 days. It can be turned off.
+
+Not connected yet: file uploads, messages, visitor numbers, schedules and backups. `/admin/all-screens` lists every screen and `/admin/parts` every part.
 
 ## Versions
 

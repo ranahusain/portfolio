@@ -235,6 +235,7 @@ function AwardForm({ award }: { award: AwardItem }) {
         />
       </div>
       <Terms award={award} />
+      <TextField {...b.text('text', 'A short text')} right="Optional" long />
       <LinkField
         label="Link to check it"
         right="Optional"
@@ -255,8 +256,8 @@ function AwardForm({ award }: { award: AwardItem }) {
         <>
           <DateField label="Expires" value={data.expires} onChange={(v) => b.set('expires', v)} />
           <Notice>
-            After that date it is hidden, never deleted. A reminder a month before starts when the
-            admin is connected.
+            After that date it is hidden, never deleted. A reminder a month before comes in a later
+            step.
           </Notice>
         </>
       )}

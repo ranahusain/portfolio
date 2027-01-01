@@ -11,10 +11,10 @@
   ],
   "scripts": {
     "dev": "npm run build && wrangler dev --config apps/api/wrangler.jsonc",
-    "dev:test": "npm run build && wrangler dev --config apps/api/wrangler.jsonc --env test",
+    "dev:test": "npm run build && node scripts/dev.mjs",
     "dev:site": "vite apps/site",
     "dev:admin": "vite apps/admin",
-    "build": "npm run build:site && vite build apps/admin",
+    "build": "npm run build:site && vite build apps/admin && node scripts/admin.mjs",
     "format": "biome check --write",
     "lint": "biome check",
     "types": "wrangler types apps/api/worker-configuration.d.ts --config apps/api/wrangler.jsonc",

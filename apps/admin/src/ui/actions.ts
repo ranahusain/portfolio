@@ -75,7 +75,7 @@ export function useActions() {
         onAction: undo,
       });
     },
-    publish(changes: Change[], swap?: Map<string, Item>) {
+    async publish(changes: Change[], swap?: Map<string, Item>) {
       const { draft } = getState();
       const [first] = changes;
       const what =
@@ -84,8 +84,9 @@ export function useActions() {
             ? `${whatOf(first.now?.kind ?? 'page')} order`
             : titleOf(first.now ?? first.was, draft)
           : `${changes.length} changes`;
-      publish(changes, what, swap);
-      toast({ text: 'Published in this trial. The real website did not change.' });
+      // What went wrong is shown on the review screen.
+      if (await publish(changes, what, swap)) toast({ text: 'Published. Visitors see it now.' });
+      else go('/publish');
     },
   };
 }

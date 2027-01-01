@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { sample } from './sample.ts';
 import { schemas } from './schemas.ts';
-import { buildSite, type Row } from './site.ts';
+import { buildSite, openResume, type Row } from './site.ts';
 
 const options = { photos: '/photos/' };
 const make = (change: (rows: Row[]) => void = () => {}) => {
@@ -24,6 +24,10 @@ test('links become addresses', () => {
   expect(site.stories[0]?.path).toBe('/projects/seed-library');
   expect(site.projects.map((p) => p.story)).toEqual(['/projects/seed-library', null]);
   expect(site.email).toBe('mailto:sara@example.com');
+});
+
+test('the resume can be opened as well as downloaded', () => {
+  expect(openResume('/r.pdf')).toBe('/r.pdf?open');
 });
 
 test('without a resume its button is gone', () => {

@@ -38,6 +38,9 @@ export type Go = { text: string; href: string; look: 'main' | 'second' };
 /** A place for a photo. Without a picture it is only drawn in a preview. */
 export type Slot = { picture: Picture | null; caption: string };
 
+/** The same file, to read in the browser instead of downloading it. */
+export const openResume = (resume: string) => `${resume}?open`;
+
 type Options = {
   /** Where the photos are, such as "/photos/". */
   photos: string;
@@ -136,7 +139,9 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
         return (project && projectPath(project)) ?? null;
       }
       case 'file':
-        return link.file === 'main-resume' ? resume : (picture(link.file)?.src ?? null);
+        if (link.file === 'main-resume') return resume;
+        if (link.file === 'open-resume') return resume && openResume(resume);
+        return picture(link.file)?.src ?? null;
       case 'email':
         return `mailto:${link.address}`;
       case 'web':
@@ -320,25 +325,41 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
         const { show, award, title, text, photo, background: tone } = s.highlight;
         const highlight =
           show && title ? { title, text, background: tone, photo: picture(photo) } : null;
+        const datesOf = (a: Item<'award'>) =>
+          (a.terms.length ? a.terms : [a.date].filter(given)).map((d) => dateText(d));
+        // The large card already tells about this one.
+        const others = all('award').filter((a) => !(highlight && a.id === award?.item));
+        const shown = others.flatMap((a) => {
+          const found = a.proofPublic ? picture(a.proof) : null;
+          const from = [a.result, a.by, ...datesOf(a)].filter(Boolean).join(', ');
+          return found
+            ? [
+                {
+                  id: a.id,
+                  title: a.title,
+                  from,
+                  text: a.text,
+                  href: address(a.link),
+                  picture: found,
+                },
+              ]
+            : [];
+        });
         const groups = all('award-group')
           .map((g) => ({
             name: g.name,
-            awards: all('award')
-              // The large card already tells about this one.
-              .filter((a) => a.parent === g.id && !(highlight && a.id === award?.item))
+            awards: others
+              .filter((a) => a.parent === g.id && !shown.some((s) => s.id === a.id))
               .map((a) => {
-                const dates = a.terms.length ? a.terms : [a.date].filter(given);
                 return {
-                  text: [a.title, a.result, a.by, ...dates.map((d) => dateText(d))]
-                    .filter(Boolean)
-                    .join(', '),
+                  text: [a.title, a.result, a.by, ...datesOf(a)].filter(Boolean).join(', '),
                   href: address(a.link),
                 };
               }),
           }))
           .filter((g) => g.awards.length);
-        if (!highlight && !groups.length) return null;
-        return { ...look, type: s.type, heading: s.heading, highlight, groups };
+        if (!highlight && !groups.length && !shown.length) return null;
+        return { ...look, type: s.type, heading: s.heading, highlight, shown, groups };
       }
       case 'gallery': {
         const { heading, intro, collage } = s;

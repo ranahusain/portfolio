@@ -4,11 +4,9 @@ import { sample } from '../../../../packages/content/src/sample.ts';
 import { makeFile, readFile } from './backupFile.ts';
 import { closest, contrast, enough, unreadable } from './contrast.ts';
 import { differencesOf } from './differences.ts';
-import { themes } from './fromSite.ts';
 import { nameFor } from './names.ts';
 import {
   add,
-  bringBack,
   change,
   changesOf,
   edit,
@@ -16,7 +14,6 @@ import {
   itemsOf,
   needed,
   order,
-  publish,
   putBack,
   remove,
   restore,
@@ -25,6 +22,7 @@ import {
   undo,
   withInside,
 } from './store.ts';
+import { themes } from './themes.ts';
 import type { Item, Media } from './types.ts';
 
 const start = () => {
@@ -63,30 +61,13 @@ const first = <K extends Item['kind']>(kind: K) => {
 };
 const rename = (name: string) => edit<'project'>(first('project').id, (d) => ({ ...d, name }));
 
-test('visitors see an edit only after it is published', () => {
+test('an edit is a change that visitors don’t see', () => {
   const { id } = first('project');
   rename('New name');
   const name = (items: Item[]) =>
     itemsOf(items, 'project').find((p) => p.id === id)?.data.name ?? '';
   expect(name(getState().live)).not.toBe('New name');
-  const changes = changesOf(getState());
-  expect(changes.map((c) => c.is)).toEqual(['changed']);
-  publish(changes, 'A new name');
-  expect(name(getState().live)).toBe('New name');
-  expect(changesOf(getState())).toEqual([]);
-  expect(getState().versions[0]).toMatchObject({ number: 1, note: 'A new name' });
-});
-
-test('only the chosen changes are published', () => {
-  rename('New name');
-  edit<'role'>(first('role').id, (d) => ({ ...d, title: 'New title' }));
-  const changes = changesOf(getState());
-  expect(changes).toHaveLength(2);
-  publish(
-    changes.filter((c) => c.now?.kind === 'role'),
-    'One role',
-  );
-  expect(changesOf(getState()).map((c) => c.now?.kind)).toEqual(['project']);
+  expect(changesOf(getState()).map((c) => c.is)).toEqual(['changed']);
 });
 
 test('undo and throwing a change away bring the old words back', () => {
@@ -139,17 +120,6 @@ test('an old backup replaces the draft, keeps today, and leaves the website alon
   expect(changesOf(getState())).toEqual([]);
   const [saved] = getState().backups;
   expect(itemsOf(saved?.items ?? [], 'project')[0]?.data.name).toBe('Today');
-});
-
-test('an old version can be brought back', () => {
-  rename('One');
-  publish(changesOf(getState()), 'One');
-  rename('Two');
-  publish(changesOf(getState()), 'Two');
-  const one = getState().versions.find((v) => v.note === 'One');
-  if (one) bringBack(one);
-  const { live } = getState();
-  expect(itemsOf(live, 'project').some((p) => p.data.name === 'One')).toBe(true);
 });
 
 test('the review screen says what is different', () => {

@@ -327,7 +327,7 @@ export const schemas = {
   hero: z.strictObject({
     headline: mustText(80),
     intro: text(180),
-    buttons: list(button, 2),
+    buttons: list(button, 3),
     photo: maybeFile,
     layout: oneOf('photo-right', 'photo-left', 'no-photo'),
     corners: oneOf('leaf', 'soft', 'square'),
@@ -436,8 +436,12 @@ export const schemas = {
     // For something won several times, such as Dean's List.
     terms: list(when, 20),
     result: text(40),
+    /** One sentence, shown beside the picture. */
+    text: text(160),
     link: maybeLink,
     proof: maybeFile,
+    /** Visitors see the picture, and can open it. */
+    proofPublic: off,
     expires: maybeDate,
     onTimeline: off,
   }),

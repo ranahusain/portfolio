@@ -1,0 +1,293 @@
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PGlite } from '@electric-sql/pglite';
+import request from 'supertest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../app';
+import { admin } from '.';
+import type { AuthAnswer, Tools } from './tools';
+
+const folder = fileURLToPath(new URL('../../../../db/migrations/', import.meta.url).href);
+const userId = '00000000-0000-4000-8000-0000000000aa';
+const site = 'https://example.com';
+let db: PGlite;
+let password = '';
+let answer: AuthAnswer | 'down' | null = null;
+const asked: { path: string; body: Record<string, string> }[] = [];
+let waiting: Promise<unknown>[] = [];
+const kv = new Map<string, string>();
+
+const tools: Tools = {
+  db: async (sql, values = []) => (await db.query(sql, values)).rows,
+  auth: async (path, body) => {
+    const said = body as Record<string, string>;
+    asked.push({ path, body: said });
+    if (answer === 'down') throw new Error('no internet');
+    if (answer) return answer;
+    if (path === 'sign-in/email') {
+      const right = said.email === 'me@example.com' && said.password === password;
+      return right
+        ? { status: 200, code: '', userId, cookie: 'neon=1' }
+        : { status: 401, code: '' };
+    }
+    if (path === 'reset-password') {
+      if (said.token !== 'good') return { status: 400, code: 'INVALID_TOKEN' };
+      password = said.newPassword ?? '';
+    }
+    if (path === 'change-password') password = said.newPassword ?? '';
+    return { status: 200, code: '' };
+  },
+  pages: {
+    put: async (key, value) =>
+      void kv.set(key, typeof value === 'string' ? value : new TextDecoder().decode(value)),
+    list: async ({ prefix }) => ({
+      keys: [...kv.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })),
+      list_complete: true,
+    }),
+    delete: async (key) => void kv.delete(key),
+  },
+  address: site,
+  code: 'abc',
+  secret: 'only for tests',
+  later: (work) => void waiting.push(work),
+};
+const app = createApp({ version: 'test', code: 'abc', tools });
+const from = (path: string, body: object = {}, more: Record<string, string> = {}) =>
+  request(app)
+    .post(`/api/admin${path}`)
+    .set({ Origin: site, 'cf-connecting-ip': '1.1.1.1', ...more })
+    .send(body);
+const signIn = (word = password, more = {}) =>
+  from('/sign-in', { username: 'Gardener', password: word }, more);
+async function cookie(more = {}) {
+  const res = await signIn(password, more).expect(200);
+  return String(res.headers['set-cookie']).split(';')[0] ?? '';
+}
+const count = async (table: string) =>
+  Number((await tools.db(`select count(*) as n from ${table}`))[0].n);
+
+beforeAll(async () => {
+  db = new PGlite();
+  for (const name of readdirSync(folder).sort()) {
+    await db.exec(readFileSync(join(folder, name), 'utf8'));
+  }
+}, 60_000);
+beforeEach(async () => {
+  const tables = await tools.db("select tablename from pg_tables where schemaname = 'public'");
+  await db.exec('reset role');
+  await db.exec(
+    `truncate ${tables.map((t) => t.tablename).join(', ')} restart identity cascade;
+     insert into admin_account (username, email, auth_user_id)
+     values ('gardener', 'me@example.com', '${userId}');
+     set role portfolio_app`,
+  );
+  password = 'a long enough password';
+  answer = null;
+  asked.length = 0;
+  waiting = [];
+  kv.clear();
+});
+
+describe('signing in', () => {
+  it('no admin address answers without a session', async () => {
+    type Layer = { route?: { path: string; methods: Record<string, boolean> } };
+    const routes = (admin(tools) as unknown as { stack: Layer[] }).stack.flatMap(({ route }) =>
+      route ? Object.keys(route.methods).map((method) => ({ method, path: route.path })) : [],
+    );
+    const open = ['/sign-in', '/forgot', '/new-password'];
+    expect(routes.length).toBeGreaterThan(12);
+    for (const { method, path } of routes.filter((r) => !open.includes(r.path))) {
+      const res = await request(app)
+        [method as 'get'](`/api/admin${path.replace(':id', '1')}`)
+        .set({ Origin: site, Cookie: '__Host-admin=made-up' });
+      expect([path, res.status, res.body]).toEqual([path, 401, { error: 'signed_out' }]);
+    }
+  });
+
+  it('gives a cookie that scripts cannot read, and keeps only its hash', async () => {
+    const res = await signIn().expect(200);
+    const set = String(res.headers['set-cookie']);
+    expect(set).toMatch(/^__Host-admin=[\w-]{43};/);
+    for (const rule of ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/']) {
+      expect(set).toContain(rule);
+    }
+    const code = set.slice(13, 56);
+    const [row] = await tools.db('select code_hash from admin_sessions');
+    expect(row.code_hash).toBe(createHash('sha256').update(code).digest('hex'));
+    await request(app).get('/api/admin/content').set('Cookie', `__Host-admin=${code}`).expect(200);
+  });
+
+  it('says the same for a wrong name and a wrong password, after the same steps', async () => {
+    const a = await from('/sign-in', { username: 'nobody', password });
+    const b = await signIn('something else entirely');
+    expect([a.status, a.body]).toEqual([b.status, b.body]);
+    expect(a.body).toEqual({ error: 'wrong' });
+    expect(asked).toHaveLength(2);
+  });
+
+  it('lets a place wait after 5 wrong tries, and nobody else', async () => {
+    for (let n = 0; n < 5; n++) await signIn('not the password').expect(401);
+    expect((await signIn()).body).toEqual({ error: 'too_many' });
+    expect(asked).toHaveLength(5);
+    await signIn(password, { 'cf-connecting-ip': '2.2.2.2' }).expect(200);
+    await tools.db("update sign_in_attempts set at = now() - interval '16 minutes'");
+    await signIn().expect(200);
+  });
+
+  it('does not count a try that Neon never looked at', async () => {
+    answer = { status: 429, code: '' };
+    expect((await signIn()).body).toEqual({ error: 'busy' });
+    answer = 'down';
+    expect((await signIn()).body).toEqual({ error: 'not_reached' });
+    expect(await count('sign_in_attempts')).toBe(0);
+  });
+
+  it('refuses another Neon user', async () => {
+    answer = { status: 200, code: '', userId: '00000000-0000-4000-8000-0000000000bb' };
+    await signIn().expect(401);
+  });
+
+  it('refuses requests from other websites', async () => {
+    await signIn(password, { Origin: 'https://evil.example' }).expect(403);
+    await signIn(password, { 'Sec-Fetch-Site': 'cross-site' }).expect(403);
+    await request(app).post('/api/admin/sign-in').send({}).expect(403);
+  });
+
+  it('ends after 30 days without use', async () => {
+    const mine = await cookie();
+    const read = () => request(app).get('/api/admin/account').set('Cookie', mine);
+    await tools.db("update admin_sessions set last_used_at = now() - interval '29 days'");
+    expect((await read().expect(200)).headers['set-cookie']).toBeDefined();
+    expect((await read().expect(200)).headers['set-cookie']).toBeUndefined();
+    await tools.db("update admin_sessions set last_used_at = now() - interval '31 days'");
+    await read().expect(401);
+  });
+});
+
+describe('passwords', () => {
+  it('always says the same about a reset email, and sends at most 3 an hour', async () => {
+    const right = await from('/forgot', { username: 'gardener' });
+    const wrong = await from('/forgot', { username: 'nobody' });
+    expect([right.status, right.body]).toEqual([wrong.status, wrong.body]);
+    for (let n = 0; n < 4; n++) {
+      await from('/forgot', { username: 'gardener' });
+      await Promise.all(waiting);
+    }
+    expect(asked).toHaveLength(3);
+    expect(asked[0]?.body.redirectTo).toBe(`${site}/admin/new-password`);
+  });
+
+  it('a new password signs out every other device', async () => {
+    const old = await cookie();
+    await from('/new-password', { token: 'bad', password: 'a brand new password' }).expect(400);
+    await from('/new-password', { token: 'good', password: 'short' }).expect(400);
+    await from('/new-password', { token: 'good', password: 'a brand new password' }).expect(200);
+    await request(app).get('/api/admin/account').set('Cookie', old).expect(401);
+    expect(await count('admin_sessions')).toBe(1);
+  });
+
+  it('can be changed with the password of now', async () => {
+    const mine = await cookie();
+    await cookie({ 'cf-connecting-ip': '3.3.3.3' });
+    const next = 'a brand new password';
+    const ask = (now: string) => from('/change-password', { now, next }, { Cookie: mine });
+    expect((await ask('wrong one here')).body).toEqual({ error: 'wrong' });
+    await ask('a long enough password').expect(200);
+    expect(password).toBe(next);
+    expect(await count('admin_sessions')).toBe(1);
+  });
+
+  it('signs out one device, all others, or this one', async () => {
+    const mine = await cookie();
+    await cookie();
+    await cookie();
+    const more = { Cookie: mine };
+    const { body } = await request(app).get('/api/admin/account').set(more);
+    expect(body.devices.map((d: { here: boolean }) => d.here)).toEqual([true, false, false]);
+    expect((await from('/sign-out-others', { id: body.devices[1].id }, more)).body.count).toBe(1);
+    expect((await from('/sign-out-others', {}, more)).body.count).toBe(1);
+    await from('/sign-out', {}, more).expect(200);
+    await from('/username', { username: 'someone' }, more).expect(401);
+  });
+});
+
+describe('editing and publishing', () => {
+  const id = '00000000-0000-4000-8000-000000000001';
+  const role = (title: string, revision = 0) => ({
+    id,
+    kind: 'role',
+    parent_id: null,
+    slug: null,
+    position: 1.5,
+    hidden: false,
+    data: { title },
+    note: '',
+    deleted: null,
+    revision,
+  });
+  const page = (version: string, path: string, mine: string, html: string) =>
+    request(app)
+      .put(`/api/admin/publish/${version}/page`)
+      .query({ path, code: 'abc' })
+      .set({ Origin: site, Cookie: mine, 'Content-Type': 'text/html' })
+      .send(html);
+
+  it('saves, warns about another device, and refuses broken data', async () => {
+    const more = { Cookie: await cookie() };
+    await from('/save', { items: [role('One')] }, more).expect(200);
+    const late = await from('/save', { items: [role('Two')] }, more).expect(200);
+    expect(late.body.conflicts[0].data.title).toBe('One');
+    const bad = { ...role('x', 1), data: { title: 7 } };
+    expect((await from('/save', { items: [bad] }, more)).body).toEqual({ error: 'bad_item' });
+    await from('/save', { items: [{ ...role('x'), kind: 'constructor' }] }, more).expect(400);
+    const moved = [{ id, from: '/old', to: '/new' }];
+    await from('/save', { moved }, more).expect(200);
+    const { body } = await request(app).get('/api/admin/content').set(more);
+    expect(body.items).toMatchObject([{ id, revision: 1, position: 1.5, published: null }]);
+    expect(body.moved).toEqual(moved);
+  });
+
+  it('visitors see nothing new before the last step', async () => {
+    const mine = await cookie();
+    const more = { Cookie: mine };
+    await from('/save', { items: [role('One')] }, more);
+    const start = { code: 'abc', changes: [{ id }], note: 'One role' };
+    expect((await from('/publish', { ...start, code: 'old' }, more)).body.error).toBe('new_code');
+    const { body } = await from('/publish', start, more).expect(200);
+    expect(body.content.rows[0].data.title).toBe('One');
+    await page(body.version, '/', mine, '<p>new</p>').expect(200);
+    await page(body.version, '/../x', mine, 'x').expect(400);
+    expect([...kv.keys()].filter((k) => !k.startsWith('page/'))).toEqual([]);
+
+    const end = { code: 'abc', closed: false, searchable: true, paths: ['/'], listed: ['/'] };
+    const finish = () => from(`/publish/${body.version}/finish`, end, more).expect(200);
+    expect((await finish()).body).toEqual({ number: 1 });
+    // The answer got lost, and the admin asks again.
+    expect((await finish()).body).toEqual({ number: 1 });
+    const online = JSON.parse(kv.get('online/abc') ?? '');
+    expect(kv.get(`page/abc/${online.build}//`)).toBe('<p>new</p>');
+    expect(JSON.parse(kv.get('content') ?? '').rows).toHaveLength(1);
+    await page(body.version, '/', mine, 'late').expect(409);
+    expect((await from('/publish', start, more)).body.error).toBe('nothing_to_publish');
+
+    await from('/save', { items: [role('Two', 1)] }, more);
+    const next = (await from('/publish', start, more)).body;
+    await from(`/publish/${next.version}/finish`, end, more).expect(200);
+    const back = await from(`/versions/${body.version}/bring-back`, { code: 'abc' }, more);
+    expect(back.body.content.rows[0].data.title).toBe('One');
+    const old = await request(app).get(`/api/admin/versions/${body.version}`).set(more);
+    expect(old.body[0].data.title).toBe('One');
+  });
+
+  it('makes one private link at a time', async () => {
+    const more = { Cookie: await cookie() };
+    const a = (await from('/preview-link', { on: true }, more)).body.link;
+    const b = (await from('/preview-link', { on: true }, more)).body.link;
+    expect(a.code).toMatch(/^[\w-]{24}$/);
+    const on = await tools.db('select code from preview_links where off_at is null');
+    expect(on).toEqual([{ code: b.code }]);
+    expect((await from('/preview-link', { on: false }, more)).body.link).toBeNull();
+  });
+});

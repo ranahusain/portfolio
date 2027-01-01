@@ -41,8 +41,9 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { count, dashboard, groups, type Place, places } from '../store/names.ts';
-import { change, choose, saveNow, useChanges, useStore } from '../store/store.ts';
+import { differencesOf } from '../store/differences.ts';
+import { count, dashboard, groups, type Place, places, titleOf } from '../store/names.ts';
+import { type Change, change, choose, saveNow, useChanges, useStore } from '../store/store.ts';
 import { useCreate } from './actions.ts';
 import { SearchBox } from './SearchBox.tsx';
 
@@ -367,16 +368,41 @@ export function Screen({
   );
 }
 
+/** The same field was changed here and on another device. Nothing is replaced before you choose. */
 function Conflict() {
-  const { elsewhere } = useStore();
-  if (!elsewhere) return null;
+  const store = useStore();
+  const [clash] = store.clashes;
+  if (!clash) return null;
+  const { id, mine, theirs } = clash;
+  const items = [...store.draft, ...store.live];
+  const was = theirs.deleted ? undefined : theirs;
+  const now = !mine || mine.deleted ? undefined : mine;
+  const differences =
+    was && now ? differencesOf({ id, is: 'changed', was, now } as Change, store) : [];
+  const side = (title: string, one: typeof was, which: 'before' | 'after') => (
+    <div className="flex min-w-0 flex-col gap-3 rounded-lg bg-mist p-4">
+      <span className="font-medium">{title}</span>
+      {!one && <span>Deleted</span>}
+      {one && !differences.length && <span>Still there</span>}
+      {differences.map((d) => (
+        <div key={d.label}>
+          {d.label && <div className="small">{d.label}</div>}
+          <div className="line-clamp-6 break-words">{d[which]}</div>
+        </div>
+      ))}
+    </div>
+  );
   return (
-    <Overlay name="Changed in another tab" width={620} onClose={() => choose('this')}>
-      <h2 className="dialog-title">Something was also changed in another tab</h2>
+    <Overlay name="Changed in two places" width={720} onClose={() => {}}>
+      <h2 className="dialog-title">“{titleOf(now ?? was, items)}” was changed in two places</h2>
       <p>Pick the version you want to keep. The other one is replaced.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {side('Here', now, 'after')}
+        {side('The other device or tab', was, 'before')}
+      </div>
       <div className="flex flex-wrap justify-end gap-3">
-        <Button onClick={() => choose('other')}>Keep the other one</Button>
-        <Button look="main" onClick={() => choose('this')}>
+        <Button onClick={() => choose(id, 'theirs')}>Keep the other one</Button>
+        <Button look="main" onClick={() => choose(id, 'mine')}>
           Keep this one
         </Button>
       </div>
@@ -418,7 +444,7 @@ export function AddSheet({ onClose }: { onClose: () => void }) {
 export function Shell() {
   const phone = usePhone();
   const roomy = useWide();
-  const { prefs, saving } = useStore();
+  const { prefs, saving, problem } = useStore();
   const [open, setOpen] = useState<'add' | 'search' | null>(null);
   const online = useOnline();
   const { pathname } = useLocation();
@@ -442,7 +468,6 @@ export function Shell() {
 
   const notes = (
     <>
-      <p className="trial">Trial version. Your changes stay in this browser, not on the website.</p>
       {!online && (
         <div className="flex items-center gap-3 bg-[#f4eddf] px-4 py-2.5" role="status">
           <Icon of={WifiOff} />
@@ -481,11 +506,11 @@ export function Shell() {
           <SearchBox onDone={() => setOpen(null)} />
         </Overlay>
       )}
-      {saving === 'failed' && (
+      {saving === 'failed' && online && (
         <div className="toasts" role="alert">
           <Toast
             icon={CloudOff}
-            text="Couldn’t save. Keep this page open, so nothing is lost."
+            text={problem || 'Couldn’t save yet. Your changes are kept on this device.'}
             action="Try now"
             onAction={saveNow}
           />

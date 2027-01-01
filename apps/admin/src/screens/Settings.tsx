@@ -31,10 +31,10 @@ import {
   Sun,
   UserRound,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { themes } from '../store/fromSite.ts';
-import { nameFor, timeText } from '../store/names.ts';
+import { ask, nameOf } from '../store/api.ts';
+import { count, nameFor, timeText } from '../store/names.ts';
 import {
   add,
   change,
@@ -43,9 +43,11 @@ import {
   itemsOf,
   makeBackup,
   remove,
+  signOut,
   single,
   useStore,
 } from '../store/store.ts';
+import { themes } from '../store/themes.ts';
 import type { Item } from '../store/types.ts';
 import { ItemFoot, ItemStatus } from '../ui/Editor.tsx';
 import { type Bound, bind, smallOf } from '../ui/fields.tsx';
@@ -55,7 +57,22 @@ import { passwordProblem } from './SignIn.tsx';
 
 const setPref = (name: string, value: string | boolean) =>
   change({ prefs: { ...getState().prefs, [name]: value } });
-const later = 'This starts to work with sign-in, in a later step. Nothing was sent.';
+
+type Account = {
+  username: string | null;
+  devices: { id: string; device: string; used: string; here: boolean }[];
+  activity: { id: string; what: string; device: string; at: string }[];
+};
+/** Your account, from the server. Every change reads it again. */
+function useAccount() {
+  const [account, setAccount] = useState<Account | 'failed' | null>(null);
+  const read = () => {
+    ask<Account>('/account').then(setAccount, () => setAccount('failed'));
+  };
+  useEffect(read, []);
+  return { account: account === 'failed' ? null : account, failed: account === 'failed', read };
+}
+const notReached = 'That didn’t work. Check your internet and try again.';
 
 /* The website -------------------------------------------------------------- */
 
@@ -64,13 +81,7 @@ function SitePanel({ b }: { b: Bound }) {
     <Panel title="Site">
       <div className="grid items-start gap-4 sm:grid-cols-2">
         <TextField {...b.text('siteName', 'Site name')} />
-        <TextField
-          label="Web address"
-          fixed
-          value="yoursite.com"
-          hint="Example. Choose your address when the site goes live."
-          onChange={() => {}}
-        />
+        <TextField label="Web address" fixed value={location.host} onChange={() => {}} />
         <SelectField
           label="Language"
           choices={[['en', 'English']]}
@@ -214,7 +225,7 @@ function StatusPanel({ b, start }: { b: Bound; start: string | null }) {
             autoComplete="off"
             value={password}
             placeholder="Choose a password"
-            hint="Share it only with people who should see the site. It is saved when the admin is connected, not in this trial."
+            hint="Share it only with people who should see the site. This starts to work in a later step."
             onChange={setPassword}
           />
           <Tick
@@ -282,41 +293,57 @@ function NotFoundPanel({ b, start }: { b: Bound; start: string | null }) {
 
 /* You ---------------------------------------------------------------------- */
 
-const thisDevice = () => {
-  const ua = navigator.userAgent;
-  const phone = /Android|iPhone/.test(ua);
-  const system = /Windows/.test(ua)
-    ? 'Windows computer'
-    : phone
-      ? 'Phone'
-      : /Mac/.test(ua)
-        ? 'Mac computer'
-        : 'Computer';
-  const browser = /Edg\//.test(ua)
-    ? 'Edge'
-    : /Firefox/.test(ua)
-      ? 'Firefox'
-      : /Chrome/.test(ua)
-        ? 'Chrome'
-        : 'Safari';
-  return { name: `${system}, ${browser}`, icon: phone ? Smartphone : Monitor };
-};
-
-function SignInPanel({ start }: { start: string | null }) {
-  const { prefs, draft, media } = useStore();
+type AccountProps = { account: Account | null; failed: boolean; read: () => void };
+function SignInPanel({ start, account, failed, read }: AccountProps & { start: string | null }) {
+  const { draft, media } = useStore();
   const toast = useToast();
   const [doing, setDoing] = useState<'password' | 'device' | null>(
     start === 'password' ? 'password' : start === 'new-device' ? 'device' : null,
   );
-  const [other, setOther] = useState(true);
+  const [typed, setTyped] = useState<string | null>(null);
   const [now, setNow] = useState('');
   const [next, setNext] = useState('');
-  const here = thisDevice();
+  const [wrong, setWrong] = useState('');
+  const [busy, setBusy] = useState(false);
   const portrait = media.find((m) => m.id === single(draft, 'hero')?.data.photo?.media);
+  const username = typed ?? account?.username ?? '';
+  const others = account?.devices.filter((d) => !d.here) ?? [];
   const close = () => {
     setDoing(null);
     setNow('');
     setNext('');
+    setWrong('');
+  };
+  const send = async (path: string, body: object, done: string) => {
+    try {
+      await ask(path, body);
+      toast({ text: done });
+      read();
+    } catch {
+      toast({ text: notReached });
+    }
+  };
+  const changePassword = async () => {
+    setBusy(true);
+    try {
+      await ask('/change-password', { now, next });
+      close();
+      toast({ text: 'New password saved. Your other devices are signed out.' });
+      read();
+    } catch (error) {
+      const why = nameOf(error);
+      setWrong(
+        why === 'wrong'
+          ? 'This isn’t your password of now.'
+          : why === 'too_many'
+            ? 'Too many wrong tries. Wait 15 minutes.'
+            : why === 'busy'
+              ? 'That was a lot of tries at once. Wait a few seconds.'
+              : notReached,
+      );
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <Panel title="Sign-in">
@@ -337,73 +364,100 @@ function SignInPanel({ start }: { start: string | null }) {
           <div className="small">The only account that can sign in</div>
         </div>
       </div>
-      <Notice>Sign-in isn’t connected yet. This panel shows how it will work.</Notice>
-      <TextField
-        label="Username"
-        value={String(prefs.username ?? '')}
-        limit={30}
-        autoComplete="off"
-        placeholder="Choose a username"
-        onChange={(v) => setPref('username', v.replace(/\s/g, ''))}
-      />
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1">
-          <div className="font-medium">Password</div>
-          <div className="small">Not chosen yet</div>
+      {failed && (
+        <Notice is="wrong" action="Try again" onAction={read}>
+          Your account didn’t load.
+        </Notice>
+      )}
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <TextField
+            label="Username"
+            value={username}
+            limit={40}
+            autoComplete="username"
+            onChange={(v) => setTyped(v.replace(/\s/g, ''))}
+          />
         </div>
+        {typed !== null && typed !== account?.username && (
+          <Button
+            disabled={typed.length < 3}
+            onClick={async () => {
+              await send('/username', { username: typed }, 'New username saved');
+              setTyped(null);
+            }}
+          >
+            Save
+          </Button>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex-1 font-medium">Password</div>
         <Button onClick={() => setDoing('password')}>Change password</Button>
       </div>
       <div>
         <div className="font-medium">Signed in now</div>
-        <Line text={here.name} sub="This device" light before={<Icon of={here.icon} />} />
-        {other && (
+        {account?.devices.map((d) => (
           <Line
-            text="Phone, Chrome"
-            sub="Example, last used yesterday"
+            key={d.id}
+            text={d.device}
+            sub={d.here ? 'This device' : `Last used ${timeText(d.used)}`}
             light
-            before={<Icon of={Smartphone} />}
+            before={<Icon of={/iPhone|Android|iPad/.test(d.device) ? Smartphone : Monitor} />}
           >
-            <Button look="quiet" onClick={() => setOther(false)}>
-              Sign out
-            </Button>
+            {!d.here && (
+              <Button
+                look="quiet"
+                onClick={() => send('/sign-out-others', { id: d.id }, 'That device is signed out')}
+              >
+                Sign out
+              </Button>
+            )}
           </Line>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-3">
+        <Button icon={LogOut} onClick={() => signOut().catch(() => toast({ text: notReached }))}>
+          Sign out
+        </Button>
+        {others.length > 0 && (
+          <Button
+            onClick={() =>
+              send(
+                '/sign-out-others',
+                {},
+                `Signed out on ${count(others.length, 'other device')}. This one stays signed in.`,
+              )
+            }
+          >
+            Sign out everywhere else
+          </Button>
         )}
       </div>
-      <Button
-        className="self-start"
-        icon={LogOut}
-        disabled={!other}
-        onClick={() => {
-          setOther(false);
-          toast({ text: 'Signed out on 1 other device. This one stays signed in.', icon: LogOut });
-        }}
-      >
-        Sign out everywhere
-      </Button>
       {doing === 'password' && (
         <Ask
           title="Change your password"
           text="Your other devices will be signed out."
-          yes="Change password"
-          ready={Boolean(now) && next.length >= 12}
+          yes={busy ? 'Saving' : 'Change password'}
+          ready={Boolean(now) && next.length >= 12 && !busy}
           onNo={close}
-          onYes={() => {
-            close();
-            toast({ text: later });
-          }}
+          onYes={changePassword}
         >
-          <Notice>This is a trial. Don’t type a real password here.</Notice>
           <TextField
             label="Password now"
             type="password"
-            autoComplete="off"
+            autoComplete="current-password"
             value={now}
-            onChange={setNow}
+            wrong={wrong || undefined}
+            onChange={(v) => {
+              setNow(v);
+              setWrong('');
+            }}
           />
           <TextField
             label="New password"
             type="password"
-            autoComplete="off"
+            autoComplete="new-password"
             value={next}
             wrong={passwordProblem(next)}
             hint={
@@ -441,18 +495,31 @@ function Alerts() {
         {line('mailLink', 'A link stops working')}
         {line('mailBackup', 'A backup fails')}
       </div>
+      <p className="small">No emails are sent yet. Your choice is kept until they start.</p>
     </Panel>
   );
 }
 
-function Activity() {
+const said: Record<string, string> = {
+  'signed-in': 'Signed in',
+  'new-password': 'Changed the password',
+};
+function Activity({ account }: Pick<AccountProps, 'account'>) {
   const { versions, trash, backups, resumes } = useStore();
   const [all, setAll] = useState(false);
   const list = [
+    ...(account?.activity ?? []).flatMap((a) => {
+      const text = said[a.what];
+      return text
+        ? [{ id: a.id, when: new Date(a.at).toISOString(), text: `${text}: ${a.device}` }]
+        : [];
+    }),
     ...versions.map((v) => ({
-      id: v.id,
-      when: v.when,
-      text: v.number === 1 ? 'Opened this trial' : `Published “${v.note}”`,
+      id: `version-${v.id}`,
+      when: new Date(v.when).toISOString(),
+      text: v.restored
+        ? `Brought back version ${v.restored}`
+        : `Published ${v.note ? `“${v.note}”` : `version ${v.number}`}`,
     })),
     ...trash.map((t) => ({ id: t.id, when: t.when, text: `Deleted “${t.name}”` })),
     ...backups.map((b) => ({ id: b.id, when: b.when, text: 'Backup made' })),
@@ -598,6 +665,7 @@ function DangerPanel({ start }: { start: string | null }) {
 }
 
 export function SettingsScreen() {
+  const me = useAccount();
   const { draft } = useStore();
   const phone = usePhone();
   const [params] = useSearchParams();
@@ -611,7 +679,7 @@ export function SettingsScreen() {
   const missing = <NotFoundPanel b={b} start={start} />;
   const foot = <ItemFoot item={item as Item} noun="change" />;
   const look = <AdminLook />;
-  const you = <SignInPanel start={start} />;
+  const you = <SignInPanel {...me} start={start} />;
   const danger = <DangerPanel start={start} />;
   const signIn = (
     <TextButton className="self-start" onClick={() => go('/sign-in')}>
@@ -633,7 +701,7 @@ export function SettingsScreen() {
           <Alerts />
           {you}
           {signIn}
-          <Activity />
+          <Activity account={me.account} />
           {look}
           {danger}
         </>
@@ -650,7 +718,7 @@ export function SettingsScreen() {
             {you}
             {signIn}
             <Alerts />
-            <Activity />
+            <Activity account={me.account} />
             {danger}
           </div>
         </div>

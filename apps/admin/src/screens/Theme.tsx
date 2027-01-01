@@ -43,9 +43,9 @@ import {
   toHsv,
   unreadable,
 } from '../store/contrast.ts';
-import { themes } from '../store/fromSite.ts';
 import { dayText } from '../store/names.ts';
 import { add, edit, getState, itemsOf, setAt, today, undo, useStore } from '../store/store.ts';
+import { themes } from '../store/themes.ts';
 import type { Item } from '../store/types.ts';
 import { useActions } from '../ui/actions.ts';
 import { Editor, ItemFoot, ItemStatus, PhonePreview } from '../ui/Editor.tsx';

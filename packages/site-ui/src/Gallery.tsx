@@ -48,7 +48,7 @@ function load(picture: Picture | undefined) {
 }
 
 /** The photos of a collage or an album. Pressing one opens it over the whole screen. */
-function useViewer(slots: Slot[]) {
+export function useViewer(slots: Slot[]) {
   const dialog = useRef<HTMLDialogElement>(null);
   const large = useRef<HTMLDivElement>(null);
   const buttons = useRef(new Map<number, HTMLButtonElement>());
@@ -79,8 +79,8 @@ function useViewer(slots: Slot[]) {
   const close = () =>
     moving(large.current?.querySelector('img'), () => {
       dialog.current?.close();
-      const button = now && buttons.current.get(now.i);
-      button?.focus();
+      const from = now && buttons.current.get(now.i);
+      from?.focus();
       return small(now?.i);
     });
   const move = (by: number) => {
@@ -102,24 +102,24 @@ function useViewer(slots: Slot[]) {
     if (from !== null && Math.abs(by) > 50 && shown.length > 1) move(by > 0 ? -1 : 1);
   };
 
+  const button = (slot: Slot, i: number, sizes: string) =>
+    slot.picture && (
+      <button
+        type="button"
+        className="place-box"
+        ref={(el) => {
+          if (el) buttons.current.set(i, el);
+          else buttons.current.delete(i);
+        }}
+        onClick={() => open(i)}
+        aria-label={`Open photo: ${slot.picture.alt}`}
+      >
+        <Photo picture={slot.picture} sizes={sizes} />
+      </button>
+    );
   const place = (slot: Slot, i: number, sizes: string) => (
     <figure key={i} className={`place place-${i + 1}`}>
-      {slot.picture ? (
-        <button
-          type="button"
-          className="place-box"
-          ref={(el) => {
-            if (el) buttons.current.set(i, el);
-            else buttons.current.delete(i);
-          }}
-          onClick={() => open(i)}
-          aria-label={`Open photo: ${slot.picture.alt}`}
-        >
-          <Photo picture={slot.picture} sizes={sizes} />
-        </button>
-      ) : (
-        <div className="place-box" />
-      )}
+      {button(slot, i, sizes) ?? <div className="place-box" />}
       {slot.caption && <figcaption className="t-small soft">{slot.caption}</figcaption>}
     </figure>
   );
@@ -164,7 +164,7 @@ function useViewer(slots: Slot[]) {
       <p className="viewer-caption">{now.caption}</p>
     </dialog>
   );
-  return { place, viewer };
+  return { place, button, viewer };
 }
 
 /** With 8 photos it is the arrangement from the design. Other numbers make rows. */

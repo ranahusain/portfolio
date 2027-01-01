@@ -170,7 +170,7 @@ export function HeroScreen() {
               bound={b}
               path="buttons"
               noun="button"
-              most={2}
+              most={3}
               make={plainButton}
               title={(x: Hero['buttons'][number]) => x.text}
               sub={(x) =>

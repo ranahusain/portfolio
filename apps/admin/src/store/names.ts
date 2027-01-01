@@ -207,7 +207,8 @@ export function linkText(link: Link | null, { draft, media }: Pick<State, 'draft
     case 'project':
       return `Project: ${name(link.project.item)}`;
     case 'file': {
-      if (link.file === 'main-resume') return 'File: main resume';
+      if (link.file === 'main-resume') return 'File: download the resume';
+      if (link.file === 'open-resume') return 'File: open the resume';
       const id = link.file.media;
       return `File: ${media.find((m) => m.id === id)?.name ?? 'missing'}`;
     }

@@ -1,4 +1,5 @@
-// Makes the ready pages and puts them in KV. Used by publish.mjs and deploy.mjs.
+// Makes the ready pages and puts them in KV. Used by publish.mjs and deploy.mjs. The admin does the
+// same through the API.
 //   content              what is published now, so new code can make the pages again without the database
 //   page/<code>/<build>  the pages. Nobody sees them until the next key says so
 //   online/<code>        which build visitors get. A Worker only reads the key of its own code
@@ -74,8 +75,14 @@ export async function built() {
     tags: [...fonts, ...loads].join('\n'),
     // Names of built files change with what is in them, so they say which code this is.
     code: createHash('sha256').update(assets.join()).update(program).digest('hex').slice(0, 12),
-    program: await import(file('dist-pages/publish.js')),
   };
+}
+/**
+ * The build, with the program that makes the pages. Its React part keeps a port open, so a script
+ * that uses this has to end with process.exit().
+ */
+export async function builtWithProgram() {
+  return { ...(await built()), program: await import(file('dist-pages/publish.js')) };
 }
 
 /** Makes every page from published content, and uploads them. Visitors see nothing new yet. */
@@ -83,27 +90,17 @@ export function prepare(kv, name, content, { code, tags, program }) {
   const settings = JSON.parse(readFileSync(file(config), 'utf8').replace(/^\s*\/\/.*$/gm, '')).env[
     name
   ].vars;
-  const site = program.buildSite(content.rows, content.media, {
-    photos: '/photos/',
-    resume: content.resume,
-    form: false,
+  const { pages, online: about } = program.makePages(content, {
+    address: settings.SITE_URL,
+    tags,
   });
-  if (site.status === 'private') throw new Error('The password page is not ready until step 26.');
-  const { pages, listed } = program.renderSite(site, { address: settings.SITE_URL, tags });
   const build = Date.now().toString(36);
   kv.writeAll(
     Object.fromEntries(
       Object.entries(pages).map(([path, html]) => [`page/${code}/${build}/${path}`, html]),
     ),
   );
-  const online = {
-    build,
-    closed: site.status !== 'online',
-    searchable: site.searchable,
-    paths: Object.keys(pages).filter((path) => path !== program.NOT_FOUND),
-    listed,
-    redirects: content.redirects,
-  };
+  const online = { build, ...about, redirects: content.redirects };
   return { online, switchOn: () => kv.write(`online/${code}`, online) };
 }
 

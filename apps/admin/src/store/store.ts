@@ -5,22 +5,46 @@ import {
   parents,
   pointers,
   review,
-  type Site,
   schemas,
 } from '@portfolio/content';
 import { useSyncExternalStore } from 'react';
+import { ask, nameOf, Refusal } from './api.ts';
 import { unreadable } from './contrast.ts';
-import { exampleMessages, exampleTrash } from './examples.ts';
-import { fromSite } from './fromSite.ts';
-import { forget, keep, readKept } from './keep.ts';
+import { keepOwn, keepWaiting, type Own, readOwn, readWaiting } from './keep.ts';
 import { at, put, same } from './paths.ts';
+import { type Published, publishAll } from './publish.ts';
+import {
+  type FileEdit,
+  filesOf,
+  join,
+  type Known,
+  onlyHere,
+  partsOf,
+  readFile,
+  readRow,
+  rowsOf,
+  type Saved,
+  type Content as ServerContent,
+  type ServerItem,
+  type Waiting,
+  waitingIn,
+} from './sync.ts';
 import type { Item, Media, State, Trashed, Version } from './types.ts';
 
+/** An item that was changed here and somewhere else, in the same field. */
+export type Clash = { id: string; mine: Saved | null; theirs: Saved };
 type Extra = {
-  loading: 'loading' | 'ready' | 'failed';
+  loading: 'loading' | 'ready' | 'failed' | 'signed-out';
   saving: 'saved' | 'saving' | 'failed';
-  /** Another tab saved something else. */
-  elsewhere: State | null;
+  /** Why saving failed, when you can do something about it. */
+  problem: string;
+  clashes: Clash[];
+  /** Publishing goes on while you work. done goes from 0 to 100. */
+  publishing: { count: number; done: number } | null;
+  /** The short name of what stopped the last try. */
+  publishFailed: string;
+  /** The private preview link, when it is on. */
+  link: ServerContent['link'];
   canUndo: boolean;
   canRedo: boolean;
 };
@@ -44,7 +68,11 @@ let state: State = nothing;
 let extra: Extra = {
   loading: 'loading',
   saving: 'saved',
-  elsewhere: null,
+  problem: '',
+  clashes: [],
+  publishing: null,
+  publishFailed: '',
+  link: null,
   canUndo: false,
   canRedo: false,
 };
@@ -54,6 +82,7 @@ const tell = () => {
   whole = { ...state, ...extra };
   for (const l of listeners) l();
 };
+export const getExtra = () => extra;
 const setExtra = (next: Partial<Extra>) => {
   extra = { ...extra, ...next };
   tell();
@@ -69,48 +98,204 @@ export const useStore = () =>
   );
 export const getState = () => whole;
 
-/* Saving in this browser -------------------------------------------------- */
+/* Saving ------------------------------------------------------------------ */
+
+/** What the server has, as far as this tab knows. */
+let known = new Map<string, Known>();
+let knownFiles = new Map<string, FileEdit>();
+let knownMoved: State['moved'] = [];
 
 const channel =
-  typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('admin-trial');
+  typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('portfolio-admin');
 let timer: ReturnType<typeof setTimeout> | undefined;
+let keeper: ReturnType<typeof setTimeout> | undefined;
+let busy: Promise<void> | null = null;
+let tries = 0;
+/** True while an edit is only in the memory of this tab. */
+let unkept = false;
+let keptIds = new Set<string>();
+let keptOwn: Own | null = null;
 
-async function save() {
+/** The parts that stay on this device. */
+const ownOf = (s: State): Own => ({
+  prefs: s.prefs,
+  messages: s.messages,
+  trash: s.trash.filter((t) => !t.items && !(t.media && knownFiles.has(t.media.id))),
+  schedule: s.schedule,
+  backups: s.backups,
+  resumes: s.resumes.filter((r) => s.media.some((m) => m.id === r.file && onlyHere(m))),
+  media: s.media.filter(onlyHere),
+});
+const waiting = () => waitingIn(rowsOf(state), known);
+
+/** Keeps everything on this device first. It works without internet. */
+async function keepHere() {
+  clearTimeout(keeper);
+  const list = waiting();
+  const ids = new Set(list.map((w) => w.id));
+  const own = ownOf(state);
+  unkept = false;
   try {
-    await keep(state);
-    setExtra({ saving: 'saved' });
-    channel?.postMessage('saved');
+    await keepWaiting(
+      list,
+      [...keptIds].filter((id) => !ids.has(id)),
+    );
+    keptIds = ids;
+    const before = keptOwn;
+    const changed = Object.keys(own).some(
+      (k) => !same(own[k as keyof Own], before?.[k as keyof Own]),
+    );
+    if (changed) await keepOwn(own);
+    keptOwn = own;
   } catch {
-    setExtra({ saving: 'failed' });
+    // A private window may not keep anything. Saving on the server still works.
+    unkept = list.length > 0;
   }
 }
-export const saveNow = () => {
+
+async function save() {
   clearTimeout(timer);
+  await keepHere();
+  const clashing = new Set(extra.clashes.map((c) => c.id));
+  const list = waiting().filter((w) => !clashing.has(w.id));
+  const files = [...filesOf(state)].filter(
+    ([id, f]) => knownFiles.has(id) && !same(f, knownFiles.get(id)),
+  );
+  const here = filesOf(state);
+  const goneFiles = [...knownFiles.keys()].filter((id) => !here.has(id));
+  const { moved } = state;
+  const newMoved = !same(moved, knownMoved);
+  if (!list.length && !files.length && !goneFiles.length && !newMoved) {
+    setExtra({ saving: 'saved', problem: '' });
+    return;
+  }
   setExtra({ saving: 'saving' });
-  return save();
+  try {
+    if (goneFiles.length) {
+      await ask('/forget-files', { ids: goneFiles });
+      for (const id of goneFiles) knownFiles.delete(id);
+    }
+    const said = await ask<{ saved: Record<string, number>; conflicts: ServerItem[] }>('/save', {
+      items: list.flatMap((w) => (w.row ? [{ ...w.row, revision: w.revision }] : [])),
+      gone: list.flatMap((w) => (w.row ? [] : [{ id: w.id, revision: w.revision }])),
+      media: files.map(([, f]) => f),
+      ...(newMoved && { moved }),
+    });
+    for (const w of list) {
+      const revision = said.saved[w.id];
+      if (!w.row) known.delete(w.id);
+      else if (revision) known.set(w.id, { row: w.row, revision });
+    }
+    for (const [id, f] of files) knownFiles.set(id, f);
+    knownMoved = moved;
+    tries = 0;
+    setExtra({ problem: '' });
+    settle(said.conflicts);
+    channel?.postMessage('saved');
+  } catch (error) {
+    const why = nameOf(error);
+    if (why === 'signed_out') return setExtra({ saving: 'failed', loading: 'signed-out' });
+    const problem =
+      why === 'address_taken'
+        ? 'Two things have the same address. Change one of them, then this is saved.'
+        : why === 'needs_parent'
+          ? 'Something sits inside a part that was deleted for good. Move it, then this is saved.'
+          : '';
+    setExtra({ saving: 'failed', problem });
+    // Tries again by itself: after 5 seconds, and then less often.
+    timer = setTimeout(saveNow, Math.min(60_000, 5000 * 2 ** tries++));
+    return;
+  }
+  // Something may have been typed while this was on its way.
+  if (waiting().some((w) => !extra.clashes.some((c) => c.id === w.id))) saveSoon();
+  else setExtra({ saving: 'saved' });
+  await keepHere();
+}
+
+/** The server had a newer version of these. Different fields are joined, the same field is asked. */
+function settle(conflicts: ServerItem[]) {
+  const clashes = [...extra.clashes];
+  const rows = rowsOf(state);
+  let joined = false;
+  for (const from of conflicts) {
+    const theirs = readRow(from);
+    if (!theirs) continue;
+    const mine = rows.get(from.id) ?? null;
+    const both = join(known.get(from.id)?.row ?? null, mine, theirs);
+    if (both) {
+      known.set(from.id, { row: theirs, revision: from.revision });
+      rows.set(from.id, both);
+      joined = true;
+    } else if (!clashes.some((c) => c.id === from.id)) {
+      known.set(from.id, { row: theirs, revision: from.revision });
+      clashes.push({ id: from.id, mine, theirs });
+    }
+  }
+  if (joined) putRows(rows.values());
+  if (clashes.length !== extra.clashes.length) setExtra({ clashes });
+}
+/** Replaces the draft and the trash. Undo starts again, because it knows nothing of this. */
+function putRows(rows: Iterable<Saved>) {
+  const parts = partsOf(rows);
+  const others = state.trash.filter((t) => !t.items);
+  state = {
+    ...state,
+    draft: parts.draft,
+    notes: parts.notes,
+    trash: [...others, ...parts.trash].sort((a, b) => b.when.localeCompare(a.when)),
+  };
+  past = [];
+  future = [];
+  extra = { ...extra, canUndo: false, canRedo: false };
+  tell();
+}
+
+/** One save at a time. */
+export const saveNow = (): Promise<void> => {
+  busy = (busy ?? Promise.resolve()).then(save);
+  return busy;
 };
 const saveSoon = () => {
   clearTimeout(timer);
-  timer = setTimeout(save, 500);
+  timer = setTimeout(saveNow, 1000);
 };
-channel?.addEventListener('message', async () => {
-  const other = await readKept();
-  if (other && !same(other, state)) setExtra({ elsewhere: other });
-});
-/** Two tabs changed things. Keeps one of them. */
-export function choose(which: 'this' | 'other') {
-  const { elsewhere } = extra;
-  extra = { ...extra, elsewhere: null };
-  if (which === 'other' && elsewhere) {
-    state = elsewhere;
-    tell();
-  } else {
-    saveNow();
+
+/** You chose between two versions of one item. */
+export function choose(id: string, which: 'mine' | 'theirs') {
+  const clash = extra.clashes.find((c) => c.id === id);
+  if (!clash) return;
+  extra = { ...extra, clashes: extra.clashes.filter((c) => c !== clash) };
+  if (which === 'theirs') {
+    const rows = rowsOf(state);
+    rows.set(id, clash.theirs);
+    putRows(rows.values());
+  } else tell();
+  saveNow();
+}
+
+/** Takes what the server has now. Edits that wait here stay as they are. */
+async function refresh() {
+  try {
+    await busy;
+    const content = await ask<ServerContent>('/content');
+    // An edit that was made while this was on its way waits too.
+    take(content, waiting());
+  } catch (error) {
+    if (nameOf(error) === 'signed_out') setExtra({ loading: 'signed-out' });
   }
 }
+let refreshed = Date.now();
 if (typeof window !== 'undefined') {
+  channel?.addEventListener('message', () => extra.loading === 'ready' && refresh());
+  window.addEventListener('online', () => extra.loading === 'ready' && saveNow());
+  // Back from another device or tab.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      if (unkept) keepHere();
+    } else if (extra.loading === 'ready' && Date.now() - refreshed > 20_000) refresh();
+  });
   window.addEventListener('beforeunload', (e) => {
-    if (extra.saving !== 'saved') e.preventDefault();
+    if (unkept) e.preventDefault();
   });
 }
 
@@ -121,6 +306,12 @@ let past: Step[] = [];
 let future: Step[] = [];
 let last = { mark: '', time: 0 };
 const step = (): Step => ({ draft: state.draft, trash: state.trash, schedule: state.schedule });
+
+const keepSoon = () => {
+  unkept = true;
+  clearTimeout(keeper);
+  keeper = setTimeout(keepHere, 250);
+};
 
 /** One change. Quick changes with the same mark, such as typing, become one step to undo. */
 export function change(next: Partial<State>, mark = '') {
@@ -133,6 +324,7 @@ export function change(next: Partial<State>, mark = '') {
   state = { ...state, ...next };
   extra = { ...extra, saving: 'saving', canUndo: past.length > 0, canRedo: future.length > 0 };
   tell();
+  keepSoon();
   saveSoon();
 }
 function goTo(from: Step[], to: Step[]) {
@@ -143,6 +335,7 @@ function goTo(from: Step[], to: Step[]) {
   state = { ...state, ...back };
   extra = { ...extra, saving: 'saving', canUndo: past.length > 0, canRedo: future.length > 0 };
   tell();
+  keepSoon();
   saveSoon();
 }
 export const undo = () => goTo(past, future);
@@ -153,35 +346,144 @@ export const redo = () => goTo(future, past);
 export const today = () => new Date().toISOString();
 export const newId = () => crypto.randomUUID();
 
+/** Shows what the server sent, with the edits that still wait on top. */
+function take(content: ServerContent, edits: Waiting[]) {
+  refreshed = Date.now();
+  const rows = new Map<string, Saved>();
+  const live: Item[] = [];
+  const edited: State['edited'] = {};
+  known = new Map();
+  for (const from of content.items) {
+    const row = readRow(from);
+    if (!row) continue;
+    rows.set(row.id, row);
+    known.set(row.id, { row, revision: from.revision });
+    edited[row.id] = from.edited;
+  }
+  for (const edit of edits) {
+    const now = known.get(edit.id);
+    if (
+      now &&
+      !waitingIn(new Map(edit.row && [[edit.id, edit.row]]), new Map([[edit.id, now]])).length
+    )
+      continue;
+    if (now) known.set(edit.id, { row: edit.base, revision: edit.revision });
+    if (edit.row) rows.set(edit.id, edit.row);
+    else if (now) rows.delete(edit.id);
+  }
+  const parts = partsOf(rows.values());
+  const drafts = new Map(parts.draft.map((i) => [i.id, i]));
+  for (const { id, published } of content.items) {
+    const before = known.get(id)?.row;
+    const draft = drafts.get(id);
+    const mine = edits.some((e) => e.id === id);
+    if (published === true && draft && !mine) live.push(draft);
+    else if (published) {
+      const from = published === true ? content.items.find((i) => i.id === id) : published;
+      const data = from && schemas[from.kind]?.safeParse(from.data);
+      if (from && data?.success) {
+        const { kind, parent_id, slug, position, hidden } = from;
+        live.push({ id, kind, parent_id, slug, position, hidden, data: data.data } as Item);
+      }
+    } else if (before) continue;
+  }
+
+  const files = content.media.map(readFile);
+  const { resume } = content;
+  const own = ownOf(state);
+  const media = files.filter((f) => !f.deleted).map((f) => f.media);
+  const resumes = [...own.resumes];
+  if (resume) {
+    const { id, name, added } = resume;
+    resumes.push({ id, name, file: id, added, pages: '' });
+    media.push({
+      id,
+      name: resume.file,
+      type: 'file',
+      description: '',
+      path: `/${resume.path}?open`,
+      width: 0,
+      height: 0,
+      focus_x: 0.5,
+      focus_y: 0.5,
+      sizes: [],
+      bytes: 0,
+      added,
+    });
+  }
+  const fileTrash = files
+    .filter((f) => f.deleted)
+    .map(({ media: m, deleted }) => ({
+      id: m.id,
+      when: deleted,
+      name: m.name,
+      what: 'File',
+      media: m,
+    }));
+  const snapshots = new Map(state.versions.map((v) => [v.id, v.items]));
+  const before = state;
+  state = {
+    ...state,
+    draft: parts.draft,
+    notes: parts.notes,
+    live,
+    edited,
+    media: [...media, ...own.media],
+    resumes,
+    trash: [...own.trash, ...fileTrash, ...parts.trash].sort((a, b) =>
+      b.when.localeCompare(a.when),
+    ),
+    moved: same(state.moved, knownMoved) ? content.moved : state.moved,
+    versions: content.versions.map((v) => {
+      const items = snapshots.get(v.id);
+      return items ? { ...v, items } : v;
+    }),
+  };
+  knownMoved = content.moved;
+  const edits2 = [...filesOf(before)].filter(
+    ([id, f]) => knownFiles.has(id) && !same(f, knownFiles.get(id)),
+  );
+  knownFiles = new Map(
+    [...filesOf(state)].filter(([id]) => content.media.some((m) => m.id === id)),
+  );
+  // Words for a photo that were typed a moment ago.
+  for (const [id, { name, description, focus_x, focus_y }] of edits2) {
+    state.media = state.media.map((m) =>
+      m.id === id ? { ...m, name, description, focus_x, focus_y } : m,
+    );
+  }
+  if (!same(before.draft, state.draft) || !same(before.trash, state.trash)) {
+    past = [];
+    future = [];
+    extra = { ...extra, canUndo: false, canRedo: false };
+  }
+  extra = { ...extra, link: content.link };
+  tell();
+}
+
 async function begin() {
   setExtra({ loading: 'loading' });
   try {
-    const kept = await readKept().catch(() => undefined);
-    if (kept) {
-      state = { ...nothing, ...kept };
-    } else {
-      const res = await fetch('/api/site');
-      if (!res.ok) throw new Error(`The website answered ${res.status}.`);
-      const { items, media } = fromSite((await res.json()) as Site);
-      const now = { id: newId(), number: 1, when: today(), note: 'The website today', items };
-      state = {
-        ...nothing,
-        draft: items,
-        live: items,
-        media,
-        messages: exampleMessages,
-        trash: exampleTrash(items),
-        versions: [now],
-      };
-    }
-    past = [];
-    future = [];
+    // Edits from before you were signed out.
+    if (unkept) await keepHere();
+    const own = await readOwn().catch(() => undefined);
+    if (own) state = { ...state, ...own };
+    keptOwn = own ?? null;
+    tell();
+    const [content, edits] = await Promise.all([
+      ask<ServerContent>('/content'),
+      readWaiting().catch(() => []),
+    ]);
+    keptIds = new Set(edits.map((e) => e.id));
+    take(content, edits);
     tidy();
-    publishDue();
-    dailyBackup();
     setExtra({ loading: 'ready' });
-  } catch {
-    setExtra({ loading: 'failed' });
+    dailyBackup();
+    saveNow();
+    publishDue();
+  } catch (error) {
+    const out = error instanceof Refusal && error.status === 401;
+    setExtra({ loading: out ? 'signed-out' : 'failed' });
   }
 }
 /** Empties old trash, and moves old messages there when you asked for that. */
@@ -205,20 +507,22 @@ export function tidy() {
   change({ trash, messages: state.messages.filter((m) => !old.includes(m)) });
 }
 let started = false;
+/** Runs once, when the admin opens. */
 export function start() {
   if (started) return;
   started = true;
   begin();
   setInterval(publishDue, 30_000);
 }
-export const tryAgain = begin;
-/** Throws the trial away and reads the website again. */
-export async function startOver() {
-  clearTimeout(timer);
-  await forget();
-  await begin();
+/** After signing in. The first time, the admin starts by itself. */
+export const signedIn = () => void (started && begin());
+/** Saves what it can, and then forgets this device on the server. Unsaved edits stay here. */
+export async function signOut() {
+  await saveNow();
+  await ask('/sign-out', {});
+  setExtra({ loading: 'signed-out' });
 }
-
+export const tryAgain = begin;
 /* Backups and versions ---------------------------------------------------- */
 
 export function makeBackup() {
@@ -227,6 +531,7 @@ export function makeBackup() {
 }
 /** One backup for each day this admin is opened. */
 function dailyBackup() {
+  if (!state.draft.length) return;
   const last = state.backups[0]?.when ?? '';
   if (last.slice(0, 10) < today().slice(0, 10)) makeBackup();
 }
@@ -236,28 +541,19 @@ export function putBack(items: Item[], media: Media[] = []) {
   const known = new Set(state.media.map((m) => m.id));
   change({ draft: items, media: [...state.media, ...media.filter((m) => !known.has(m.id))] });
 }
-/** An old version goes online again. What you were still working on stays in the draft. */
-export function bringBack({ number, items }: Version) {
-  const { live, draft } = state;
-  const old = new Map(items.map((i) => [i.id, i]));
-  const online = new Map(live.map((i) => [i.id, i]));
-  const mine = new Set(compare(draft, live).map((c) => c.id));
-  const kept = draft.flatMap((i) => {
-    if (mine.has(i.id)) return [i];
-    return old.get(i.id) ?? [];
-  });
-  const here = new Set(draft.map((i) => i.id));
-  const again = items.filter((i) => !here.has(i.id) && !online.has(i.id));
-  const next = (state.versions[0]?.number ?? 0) + 1;
-  const note = `Version ${number} came back`;
-  change({
-    live: items,
-    draft: [...kept, ...again],
-    versions: [{ id: newId(), number: next, when: today(), note, items }, ...state.versions].slice(
-      0,
-      20,
-    ),
-  });
+/** Reads what was online in an old version. */
+export async function openVersion(id: string) {
+  const [now] = state.versions;
+  if (state.versions.find((v) => v.id === id)?.items) return;
+  const items =
+    now?.id === id
+      ? state.live
+      : (await ask<Item[]>(`/versions/${id}`)).flatMap((i) => {
+          const read = schemas[i.kind]?.safeParse(i.data);
+          return read?.success ? [{ ...i, data: read.data } as Item] : [];
+        });
+  state = { ...state, versions: state.versions.map((v) => (v.id === id ? { ...v, items } : v)) };
+  tell();
 }
 
 /* Items ------------------------------------------------------------------- */
@@ -465,7 +761,13 @@ export function stopping(c: Change): { path: string; problem: string }[] {
       problem: 'unreadable',
     }));
   }
-  return review(c.now.kind, c.now.data as never).filter((p) => p.stops);
+  const local = state.media.filter(
+    (m) => onlyHere(m) && JSON.stringify(c.now?.data).includes(m.id),
+  );
+  return [
+    ...review(c.now.kind, c.now.data as never).filter((p) => p.stops),
+    ...local.map((m) => ({ path: m.name, problem: 'only-here' })),
+  ];
 }
 
 /** New items that a change points to, and that would not be online yet. */
@@ -503,32 +805,58 @@ export function without(item: Item, path: string): Item {
   return item;
 }
 
-/** Puts the chosen changes online. In the trial, that is only the "Now" of the previews. */
-export function publish(chosen: Change[], note: string, swap: Map<string, Item> = new Map()) {
-  let live = state.live;
-  for (const c of chosen) {
-    if (c.is === 'order') {
-      const places = new Map(
-        state.draft.filter((i) => listOf(i) === c.id).map((i) => [i.id, i.position]),
-      );
-      live = live.map((i) => ({ ...i, position: places.get(i.id) ?? i.position }));
-    } else if (c.is === 'deleted') {
-      const gone = new Set(withInside(live, c.id).map((i) => i.id));
-      live = live.filter((i) => !gone.has(i.id));
-    } else if (c.now) {
-      const now = swap.get(c.id) ?? c.now;
-      live = c.was
-        ? live.map((i) => (i.id === c.id ? { ...now, position: i.position } : i))
-        : [...live, now];
-    }
+/** Runs one publish from start to end. Gives the number of the new version, or 0. */
+async function goOnline(count: number, start: () => Promise<Published>) {
+  if (extra.publishing) return 0;
+  setExtra({ publishing: { count, done: 4 }, publishFailed: '' });
+  try {
+    // Only what is saved can go online.
+    await saveNow();
+    if (extra.saving !== 'saved' || extra.clashes.length) throw new Refusal(0, 'not_saved');
+    const number = await publishAll(start, (done) => setExtra({ publishing: { count, done } }));
+    await refresh();
+    channel?.postMessage('published');
+    return number;
+  } catch (error) {
+    const why = error instanceof Error ? error.message : 'failed';
+    if (why === 'signed_out') setExtra({ loading: 'signed-out' });
+    setExtra({ publishFailed: why || 'failed' });
+    return 0;
+  } finally {
+    setExtra({ publishing: null });
   }
-  const number = (state.versions[0]?.number ?? 0) + 1;
-  const version = { id: newId(), number, when: today(), note, items: live };
-  const schedule = { ...state.schedule };
-  for (const c of chosen) delete schedule[c.id];
-  change({ live, schedule, versions: [version, ...state.versions].slice(0, 20) });
 }
+export const forgetFailure = () => setExtra({ publishFailed: '' });
+
+/** Puts the chosen changes online. swap has items that go online without one of their links. */
+export async function publish(chosen: Change[], note: string, swap: Map<string, Item> = new Map()) {
+  const changes = chosen.map(({ id }) => ({
+    id,
+    ...(swap.has(id) && { data: swap.get(id)?.data }),
+  }));
+  const number = await goOnline(chosen.length, () =>
+    ask('/publish', { code: __CODE__, changes, note }),
+  );
+  if (number) {
+    const schedule = { ...state.schedule };
+    for (const c of chosen) delete schedule[c.id];
+    change({ schedule });
+  }
+  return number;
+}
+/** An old version goes online again. Edits that are not published yet stay as they are. */
+export const bringBack = (version: Version) =>
+  goOnline(1, () => ask(`/versions/${version.id}/bring-back`, { code: __CODE__ }));
+
+export async function setLink(on: boolean) {
+  const { link } = await ask<{ link: ServerContent['link'] }>('/preview-link', { on });
+  setExtra({ link });
+  return link;
+}
+
+/** Changes with a time go online while the admin is open. */
 function publishDue() {
+  if (extra.loading !== 'ready' || extra.publishing || !navigator.onLine) return;
   const now = today();
   const due = new Set(
     Object.entries(state.schedule).flatMap(([id, when]) => (when <= now ? [id] : [])),

@@ -194,8 +194,13 @@ export function ProofField({ item, label = 'Proof file' }: { item: Item; label?:
         value={proof?.media ?? null}
         onChange={(id) => b.set('proof', id && { media: id })}
       />
-      {proof && item.kind === 'role' && (
-        <Toggle {...b.flag('proofPublic', 'Let visitors open this file')} />
+      {proof && (
+        <Toggle
+          {...b.flag(
+            'proofPublic',
+            item.kind === 'award' ? 'Show it to visitors' : 'Let visitors open this file',
+          )}
+        />
       )}
     </>
   );

@@ -66,7 +66,11 @@ export const link = z.discriminatedUnion('to', [
   z.strictObject({ to: z.literal('page'), page: ref('page') }),
   z.strictObject({ to: z.literal('section'), section: ref('section') }),
   z.strictObject({ to: z.literal('project'), project: ref('project') }),
-  z.strictObject({ to: z.literal('file'), file: z.union([z.literal('main-resume'), file]) }),
+  z.strictObject({
+    to: z.literal('file'),
+    // The main resume can be downloaded, or opened to read it in the browser.
+    file: z.union([z.literal('main-resume'), z.literal('open-resume'), file]),
+  }),
   z.strictObject({ to: z.literal('email'), address: z.email() }),
   z.strictObject({
     to: z.literal('web'),

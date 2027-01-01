@@ -29,7 +29,7 @@ async function shrink(file: File) {
   return { path: await asData(blob), width: canvas.width, height: canvas.height };
 }
 
-/** Adds files from this device. In the trial they stay in this browser. */
+/** Adds files from this device. They stay in this browser until uploading is built. */
 export async function readFiles(files: File[], onDone?: (name: string) => void) {
   const made: Media[] = [];
   const problems: string[] = [];

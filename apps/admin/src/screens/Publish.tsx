@@ -33,7 +33,7 @@ import {
   Pencil,
   Undo2,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   changeName,
@@ -48,8 +48,11 @@ import {
   type Change,
   change,
   compare,
+  forgetFailure,
   getState,
   needed,
+  openVersion,
+  setLink,
   stopping,
   throwAway,
   useChanges,
@@ -187,6 +190,9 @@ function problemOf(c: Change, items: Item[]): string | null {
   const field = labelOf(first.path);
   const name = titleOf(c.now, items);
   if (first.problem === 'brackets') return `“${field}” in ${name} still has text in [brackets].`;
+  if (first.problem === 'only-here') {
+    return `The photo “${first.path}” in ${name} is only on this device. Uploading comes in a later step.`;
+  }
   if (first.problem === 'unreadable') return `The theme has text that is hard to read.`;
   return `“${field}” in ${name} is empty.`;
 }
@@ -434,21 +440,24 @@ function Checks({ changes }: { changes: Change[] }) {
 }
 
 function PreviewLink() {
-  const { prefs } = useStore();
+  const { link } = useStore();
+  const online = useOnline();
   const toast = useToast();
-  const code = String(prefs.previewLink ?? '');
-  const address = `yoursite.com/p/${code}`;
+  const [busy, setBusy] = useState(false);
+  const address = link ? `${location.origin}/p/${link.code}` : '';
   return (
     <Panel title="Private preview link">
       <Toggle
         label="Let friends preview the changes"
-        on={Boolean(code)}
-        onChange={(on) => {
-          const next = on ? crypto.randomUUID().slice(0, 5) : '';
-          change({ prefs: { ...getState().prefs, previewLink: next } });
+        on={Boolean(link)}
+        disabled={busy || !online}
+        onChange={async (on) => {
+          setBusy(true);
+          await setLink(on).catch(() => toast({ text: 'That didn’t work. Try again.' }));
+          setBusy(false);
         }}
       />
-      {code && (
+      {link && (
         <div className="flex items-end gap-2">
           <div className="min-w-0 flex-1">
             <TextField label="Preview link" hideLabel fixed value={address} onChange={() => {}} />
@@ -458,16 +467,58 @@ function PreviewLink() {
             icon={Copy}
             name="Copy the preview link"
             onClick={async () => {
-              await navigator.clipboard.writeText(`https://${address}`);
+              await navigator.clipboard.writeText(address);
               toast({ text: 'Link copied' });
             }}
           />
         </div>
       )}
       <span className="small">
-        Turns off by itself after 7 days. In this trial the link opens nothing yet.
+        {link
+          ? `Works until ${timeText(link.until)}. Anyone with the link sees your draft. Search engines don’t.`
+          : 'The link shows your draft for 7 days. You can turn it off at any time.'}
       </span>
     </Panel>
+  );
+}
+
+/** Publishing while it runs, and what to do when it stopped. */
+function Running() {
+  const { publishing, publishFailed } = useStore();
+  if (publishing) {
+    return (
+      <Panel>
+        <div className="flex items-center gap-3" role="status">
+          <LoaderCircle className="animate-spin text-forest" aria-hidden="true" />
+          <div className="flex-1">
+            <div className="font-medium">Publishing {count(publishing.count, 'change')}</div>
+            <div className="small">About 20 seconds. Keep this page open.</div>
+          </div>
+        </div>
+        <Progress name="Publishing" done={publishing.done} />
+      </Panel>
+    );
+  }
+  if (!publishFailed) return null;
+  if (publishFailed === 'new_code') {
+    return (
+      <Notice is="warning" action="Reload" onAction={() => location.reload()}>
+        The admin was updated. Reload this page, then publish. Your draft is safe.
+      </Notice>
+    );
+  }
+  const text =
+    publishFailed === 'not_saved'
+      ? 'Your last edits aren’t saved yet, so nothing was published. Check your internet.'
+      : publishFailed === 'address_taken'
+        ? 'Two things would have the same address. Change one of them first.'
+        : publishFailed.includes(' ')
+          ? `${publishFailed}. Your old site is still online.`
+          : 'Publishing didn’t work. Your old site is still online, and your changes are safe.';
+  return (
+    <Notice is="wrong" action="Close" onAction={forgetFailure}>
+      {text}
+    </Notice>
   );
 }
 
@@ -520,7 +571,11 @@ export function Publish() {
   const start = () => (missing.length ? setNeeds(true) : finish(chosen));
   const word = when === 'later' ? 'Schedule' : 'Publish';
   const publish = (
-    <Button look="main" disabled={!chosen.length || !online || late} onClick={start}>
+    <Button
+      look="main"
+      disabled={!chosen.length || !online || late || Boolean(store.publishing)}
+      onClick={start}
+    >
       {chosen.length ? `${word} ${chosen.length}${phone ? '' : ' chosen'}` : word}
     </Button>
   );
@@ -560,7 +615,7 @@ export function Publish() {
         </div>
       </Panel>
     ),
-  }[state ?? ''];
+  }[state ?? ''] ?? <Running />;
   if (!changes.length) {
     return (
       <Screen title="Review changes" phone={{ back: '/more', tab: 'More' }}>
@@ -656,6 +711,11 @@ export function Publish() {
           }}
         />
       )}
+      {when === 'later' && (
+        <span className="small">
+          For now this works only while the admin is open on this device.
+        </span>
+      )}
       {late && <div className="field-note">Choose a time that is still to come.</div>}
     </Panel>
   );
@@ -727,7 +787,8 @@ const changeText = (c: Change, items: Item[]) => {
 const versionName = (v: Version, first: Version | undefined) =>
   v === first ? 'Now online' : `Version ${v.number}`;
 
-function VersionPreview({ version, onClose }: { version: Version; onClose: () => void }) {
+type Opened = Version & { items: Item[] };
+function VersionPreview({ version, onClose }: { version: Opened; onClose: () => void }) {
   const phone = usePhone();
   const [device, setDevice] = useState<Device>(phone ? 'phone' : 'computer');
   const title = `Version ${version.number}, ${dayText(version.when)}`;
@@ -748,7 +809,7 @@ function VersionPreview({ version, onClose }: { version: Version; onClose: () =>
 }
 
 export function History() {
-  const { versions, live } = useStore();
+  const { versions, live, publishing } = useStore();
   const phone = usePhone();
   const go = useNavigate();
   const toast = useToast();
@@ -757,6 +818,14 @@ export function History() {
   const [doing, setDoing] = useState<'open' | 'back' | null>(null);
   const [first] = versions;
   const open = versions.find((v) => v.id === id) ?? (phone ? undefined : (versions[1] ?? first));
+  const openId = open?.id;
+  const ready = open?.items ? (open as Opened) : undefined;
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+    if (openId) openVersion(openId).catch(() => setFailed(true));
+  }, [openId]);
+  const busy = Boolean(publishing);
   const shown = all ? versions : versions.slice(0, 6);
   const list = (
     <>
@@ -773,7 +842,9 @@ export function History() {
             {v === first && <Status is="published">Online</Status>}
           </span>
           <span className="small">{timeText(v.when)}</span>
-          <span className="text-sm">{v.note}</span>
+          <span className="text-sm">
+            {v.restored ? `Version ${v.restored} came back` : v.note || count(v.count, 'change')}
+          </span>
         </button>
       ))}
       {!all && versions.length > 6 && (
@@ -785,27 +856,34 @@ export function History() {
   );
   const boxes = open && (
     <>
-      {doing === 'open' && <VersionPreview version={open} onClose={() => setDoing(null)} />}
+      {doing === 'open' && ready && (
+        <VersionPreview version={ready} onClose={() => setDoing(null)} />
+      )}
       {doing === 'back' && (
         <Ask
           title={`Bring back version ${open.number}?`}
-          text={`The site goes back to how it was on ${dayText(open.when)}. Today’s version stays in this list, so you can undo this.`}
+          text={`The site goes back to how it was on ${dayText(open.when)}. Today’s version stays in this list, so you can undo this. Edits you haven’t published stay as they are.`}
           yes="Bring it back"
           onNo={() => setDoing(null)}
-          onYes={() => {
-            bringBack(open);
+          onYes={async () => {
             setDoing(null);
             go('/history');
-            toast({ text: `Version ${open.number} is back in this trial` });
+            if (await bringBack(open)) toast({ text: `Version ${open.number} is online again` });
           }}
         />
       )}
     </>
   );
-  const compared = open && (
+  const old = ready?.items ?? [];
+  const different = ready ? compare(live, old) : [];
+  const compared = !open ? null : !ready ? (
+    <Notice is={failed ? 'wrong' : 'info'}>
+      {failed ? 'This version didn’t open. Check your internet and try again.' : 'Opening it'}
+    </Notice>
+  ) : (
     <>
       <div className="grid gap-4 lg:grid-cols-2">
-        {[open, first].map(
+        {[ready, first].map(
           (v, i) =>
             v && (
               <div key={i === 0 ? 'then' : 'now'} className="flex min-w-0 flex-col gap-2">
@@ -815,15 +893,15 @@ export function History() {
                 <SiteFrame
                   device={phone ? 'phone' : 'computer'}
                   height={phone ? 230 : 440}
-                  shown={{ items: v.items }}
+                  shown={{ items: i ? live : old }}
                 />
               </div>
             ),
         )}
       </div>
       <Panel>
-        {compare(live, open.items).map((c) => (
-          <Line key={c.id} text={changeText(c, [...live, ...open.items])}>
+        {different.map((c) => (
+          <Line key={c.id} text={changeText(c, [...live, ...old])}>
             <span className="small">
               {c.is === 'new'
                 ? `Not there in version ${open.number}`
@@ -833,7 +911,7 @@ export function History() {
             </span>
           </Line>
         ))}
-        {!compare(live, open.items).length && <p>This is the same as what is online now.</p>}
+        {!different.length && <p>This is the same as what is online now.</p>}
       </Panel>
     </>
   );
@@ -847,8 +925,14 @@ export function History() {
           tab: false,
           actions: (
             <>
-              <Button onClick={() => setDoing('open')}>Open it</Button>
-              <Button look="main" disabled={open === first} onClick={() => setDoing('back')}>
+              <Button disabled={!ready} onClick={() => setDoing('open')}>
+                Open it
+              </Button>
+              <Button
+                look="main"
+                disabled={open === first || busy}
+                onClick={() => setDoing('back')}
+              >
                 Bring it back
               </Button>
             </>
@@ -864,6 +948,14 @@ export function History() {
   return (
     <Screen title="History" phone={{ back: '/more', tab: 'More' }}>
       <Both now="versions" />
+      <Running />
+      {!versions.length && (
+        <Empty
+          icon={HistoryIcon}
+          title="Nothing published yet"
+          text="Every version you publish stays here."
+        />
+      )}
       {phone ? (
         <div className="flex flex-col gap-2">{list}</div>
       ) : (
@@ -874,13 +966,18 @@ export function History() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2>What is different</h2>
                 <div className="flex gap-2">
-                  <Button look="quiet" icon={Eye} onClick={() => setDoing('open')}>
+                  <Button
+                    look="quiet"
+                    icon={Eye}
+                    disabled={!ready}
+                    onClick={() => setDoing('open')}
+                  >
                     Open version {open.number}
                   </Button>
                   <Button
                     look="main"
                     icon={HistoryIcon}
-                    disabled={open === first}
+                    disabled={open === first || busy}
                     onClick={() => setDoing('back')}
                   >
                     Bring this version back

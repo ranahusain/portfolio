@@ -31,7 +31,7 @@ import { Skills } from './screens/Skills.tsx';
 import { ThemeScreen } from './screens/Theme.tsx';
 import { Timeline } from './screens/Timeline.tsx';
 import { Trash } from './screens/Trash.tsx';
-import { start, useStore } from './store/store.ts';
+import { useStore } from './store/store.ts';
 import { Screen, Shell } from './ui/Layout.tsx';
 
 /** Light, dark, or the same as the device. */
@@ -145,6 +145,5 @@ const router = createBrowserRouter(
 );
 
 export function App() {
-  useEffect(start, []);
   return <RouterProvider router={router} />;
 }

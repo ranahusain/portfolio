@@ -1,4 +1,4 @@
-import type { Site } from '@portfolio/content';
+import { openResume, type Site } from '@portfolio/content';
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { Frame } from './Frame.tsx';
 import { Album } from './Gallery.tsx';
@@ -20,6 +20,18 @@ function NotFound({ site }: { site: Site }) {
   );
 }
 
+/** To read it now, or to keep it. */
+function ResumeButtons({ site: { resume } }: { site: Site }) {
+  return (
+    resume && (
+      <>
+        <Button go={{ text: 'View resume', href: openResume(resume), look: 'second' }} />
+        <Button go={{ text: 'Download resume', href: resume, look: 'second' }} />
+      </>
+    )
+  );
+}
+
 export function BackSoon({ site }: { site: Site }) {
   return (
     <main className="note note-soon">
@@ -28,9 +40,7 @@ export function BackSoon({ site }: { site: Site }) {
       <p className="t-lead">{site.backSoon}</p>
       <div className="buttons">
         {site.email && <Button go={{ text: 'Email me', href: site.email, look: 'main' }} />}
-        {site.resume && (
-          <Button go={{ text: 'Download resume', href: site.resume, look: 'second' }} />
-        )}
+        <ResumeButtons site={site} />
       </div>
     </main>
   );
@@ -111,9 +121,7 @@ export function PrivatePage({
             <button type="submit" className="button button-main" disabled={trouble === 'too-many'}>
               Open the site
             </button>
-            {site.resume && (
-              <Button go={{ text: 'Download resume', href: site.resume, look: 'second' }} />
-            )}
+            <ResumeButtons site={site} />
           </div>
           {site.email && (
             <p className="t-small private-lead">

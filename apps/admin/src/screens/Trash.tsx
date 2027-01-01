@@ -398,7 +398,7 @@ function Backups() {
           >
             Make a backup now
           </Button>
-          <span className="small">In this trial, backups are kept in this browser only.</span>
+          <span className="small">For now, backups are kept in this browser only.</span>
         </Panel>
         <div className="flex flex-col gap-5">
           <Panel

@@ -1,18 +1,24 @@
 import {
+  Arrows,
+  Ask,
   Bone,
   Button,
   Chip,
   Chosen,
   Empty,
+  IconButton,
   type Look,
   More,
   Notice,
   Panel,
+  Progress,
+  Radios,
   RichField,
   Row,
   Segments,
   SelectField,
   SliderField,
+  SortList,
   Status,
   Tabs,
   Tag,
@@ -22,10 +28,12 @@ import {
   Toast,
   Toggle,
 } from '@portfolio/admin-ui';
+import type { When } from '@portfolio/content';
 import {
   CircleCheck,
   CloudOff,
   Copy,
+  Eye,
   EyeOff,
   Image,
   Images,
@@ -36,6 +44,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
+import { useStore } from '../store/store.ts';
+import { DateField, PhotoField } from '../ui/fields.tsx';
 import { Screen } from '../ui/Layout.tsx';
 
 function Part({ title, text, children }: { title: string; text: string; children: ReactNode }) {
@@ -68,6 +78,11 @@ const buttons: [name: string, look: Look, text: string, busy: string][] = [
   ['Delete', 'delete', 'Delete', 'Deleting'],
 ];
 const nothing = () => {};
+const rows = [
+  { id: 'jawab-aya', title: 'Jawab Aya?', sub: 'Own product, 2026', is: 'published' },
+  { id: 'scholarmap', title: 'ScholarMap', sub: 'University, 2026', is: 'changed' },
+  { id: 'example', title: 'Example project', sub: 'Hidden from visitors', is: 'hidden' },
+] as const;
 
 /** Everything the admin is built from, to try and to check. Nothing here is saved. */
 export function Parts() {
@@ -85,6 +100,14 @@ export function Parts() {
   const [card, setCard] = useState('left');
   const [many, setMany] = useState(8);
   const [type, setType] = useState('own');
+  const [order, setOrder] = useState('newest');
+  const [list, setList] = useState([...rows]);
+  const [start, setStart] = useState<When | null>({ year: 2026, month: 10 });
+  const [end, setEnd] = useState<When | null>(null);
+  const { media } = useStore();
+  const [photo, setPhoto] = useState<string | null>(() => media[0]?.id ?? null);
+  const [none, setNone] = useState<string | null>(null);
+  const [asks, setAsks] = useState(false);
   return (
     <Screen
       title="Admin parts"
@@ -180,6 +203,12 @@ export function Parts() {
           />
         </div>
       </Part>
+      <Part title="Dates" text="A month and year, “now”, or only a year.">
+        <div className="grid items-start gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          <DateField label="Start" value={start} onChange={setStart} />
+          <DateField label="End" value={end} hint="Empty until you choose one" onChange={setEnd} />
+        </div>
+      </Part>
       <Part
         title="Choices"
         text="Switches act at once. Tick boxes and cards wait for you to publish."
@@ -197,6 +226,15 @@ export function Parts() {
           <div>
             <Tick label="Required" on={on} onChange={setOn} />
             <Tick label="Hide on phones" on={off} onChange={setOff} />
+            <Radios
+              label="Order"
+              value={order}
+              choices={[
+                ['newest', 'Newest first'],
+                ['own', 'My own order'],
+              ]}
+              onChange={setOrder}
+            />
           </div>
           <div className="flex flex-col gap-3">
             <Segments
@@ -267,36 +305,58 @@ export function Parts() {
         />
       </Part>
       <Part
-        title="Text editor"
+        title="Text editor and photos"
         text="Only bold, italic, link and list, so pasted text can’t break the design."
       >
         <RichField label="Description" value={rich} limit={240} onChange={setRich} />
+        <div className="grid items-start gap-5 xl:grid-cols-2">
+          <PhotoField value={photo} describe={false} onChange={setPhoto} />
+          <PhotoField label="Empty photo" value={none} describe={false} onChange={setNone} />
+          <Panel>
+            <div className="flex justify-between gap-3">
+              <span className="font-medium">videography-team.jpg</span>
+              <span className="small">64%</span>
+            </div>
+            <Progress done={64} name="Uploading videography-team.jpg" />
+          </Panel>
+        </div>
       </Part>
       <Part title="Lists" text="Drag the handle, or use the buttons. Both do the same thing.">
         <div className="flex flex-col gap-2">
-          <Row title="Jawab Aya?" sub="Own product, 2026" before={<Thumb icon={Image} />}>
-            <Status is="published" />
-          </Row>
-          <Row title="ScholarMap" sub="University, 2026" on before={<Thumb icon={Image} />}>
-            <Status is="changed" />
-            <More
-              name="ScholarMap"
-              actions={[
-                { icon: Pencil, text: 'Edit', onClick: nothing },
-                { icon: Copy, text: 'Make a copy', onClick: nothing },
-                { icon: EyeOff, text: 'Hide from the website', onClick: nothing },
-                { icon: Trash2, text: 'Move to trash', red: true, onClick: nothing },
-              ]}
-            />
-          </Row>
-          <Row
-            title="Example project"
-            sub="Hidden from visitors"
-            hidden
-            before={<Thumb icon={Image} />}
-          >
-            <Status is="hidden" />
-          </Row>
+          <SortList items={list} idOf={(x) => x.id} onMove={setList}>
+            {(x, place) => (
+              <Row
+                title={x.title}
+                sub={x.sub}
+                place={place}
+                on={x.is === 'changed'}
+                hidden={x.is === 'hidden'}
+                before={
+                  <span className="hidden sm:block">
+                    <Thumb icon={Image} />
+                  </span>
+                }
+              >
+                <Status is={x.is} />
+                <span className="hidden sm:flex">
+                  <Arrows name={x.title} place={place} />
+                  <IconButton
+                    icon={x.is === 'hidden' ? EyeOff : Eye}
+                    name={`${x.is === 'hidden' ? 'Show' : 'Hide'} ${x.title}`}
+                  />
+                </span>
+                <More
+                  name={x.title}
+                  actions={[
+                    { icon: Pencil, text: 'Edit', onClick: nothing },
+                    { icon: Copy, text: 'Make a copy', onClick: nothing },
+                    { icon: EyeOff, text: 'Hide from the website', onClick: nothing },
+                    { icon: Trash2, text: 'Move to trash', red: true, onClick: nothing },
+                  ]}
+                />
+              </Row>
+            )}
+          </SortList>
         </div>
       </Part>
       <Part title="Status" text="Always a word and a shape, never only a colour.">
@@ -324,6 +384,12 @@ export function Parts() {
             action="Try now"
             onAction={nothing}
           />
+          <Toast
+            icon={CircleCheck}
+            text="Published. Your site is up to date."
+            action="View site"
+            onAction={nothing}
+          />
           <Notice is="warning" action="Add dates" onAction={nothing}>
             This role has no dates, so visitors won’t see when it happened.
           </Notice>
@@ -333,6 +399,24 @@ export function Parts() {
           <Notice is="good">Everything here is published.</Notice>
           <Notice>The homepage works best with up to 5 projects.</Notice>
         </div>
+      </Part>
+      <Part title="Boxes" text="Used only when something can’t be undone.">
+        <div>
+          <Button look="delete" onClick={() => setAsks(true)}>
+            Delete forever
+          </Button>
+        </div>
+        {asks && (
+          <Ask
+            title="Delete this photo forever?"
+            text="It is used in 2 places. You can’t bring it back."
+            no="Keep it"
+            yes="Delete forever"
+            sure
+            onNo={() => setAsks(false)}
+            onYes={() => setAsks(false)}
+          />
+        )}
       </Part>
       <Part title="Empty and loading" text="An empty screen says what to do next.">
         <div className="grid items-start gap-5 lg:grid-cols-2">
