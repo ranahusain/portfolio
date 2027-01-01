@@ -31,7 +31,8 @@ const ownerFile = new URL(`db/.env.${name}`, root);
 const appFile = new URL(`apps/api/.dev.vars.${name}`, root);
 const read = (file) => (existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {});
 const owner = read(ownerFile);
-const app = read(appFile);
+// The storage keys may stand in either file.
+const app = { ...owner, ...read(appFile) };
 const need = (from, key, file) => {
   if (!from[key]) throw new Error(`${key} is missing in ${file.pathname.split('/app/')[1]}`);
   return from[key];

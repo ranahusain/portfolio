@@ -37,7 +37,7 @@
         "SITE_URL": "https://portfolio.hussainashraf.workers.dev",
         "STORAGE_URL": "https://br-holy-star-bhnlcdim.storage.c-10.eu-central-1.aws.neon.tech"
       },
-      "kv_namespaces": [{ "binding": "PAGES" }]
+      "kv_namespaces": [{ "binding": "PAGES", "id": "3b0e8f42b6d54721a6f7b5d7b8715c39" }]
     }
   }
 }
