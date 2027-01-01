@@ -3,9 +3,10 @@
 //   app-password  gives the app role a new password and saves it in apps/api/.dev.vars.<name>
 //   load          puts a content file in the database: npm run db -- load test <file>
 //   pictures      puts pictures in the media bucket: npm run db -- pictures test <list file>
+//   resume        puts the main resume online: npm run db -- resume test <pdf> <file name for visitors>
 //   check         tries what must work, and what must be refused. Leaves nothing behind
 // Keys come from db/.env.<name> and apps/api/.dev.vars.<name>. They are never shown.
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,13 +16,13 @@ import { AwsClient } from 'aws4fetch';
 import { load } from './content.mjs';
 import { pictures } from './pictures.mjs';
 
-const [command, name, contentFile] = process.argv.slice(2);
+const [command, name, contentFile, fileName] = process.argv.slice(2);
 if (
-  !['migrate', 'app-password', 'load', 'pictures', 'check'].includes(command) ||
+  !['migrate', 'app-password', 'load', 'pictures', 'resume', 'check'].includes(command) ||
   !['test', 'live'].includes(name)
 ) {
   console.error(
-    'Use: npm run db -- <migrate, app-password, load, pictures or check> <test or live>',
+    'Use: npm run db -- <migrate, app-password, load, pictures, resume or check> <test or live>',
   );
   process.exit(1);
 }
@@ -128,11 +129,11 @@ const storageClient = () =>
     service: 's3',
   });
 
-async function addPictures(db) {
-  const list = pathToFileURL(resolve(contentFile));
+/** Saves a file in the public bucket. */
+function publicBucket() {
   const storage = need(owner, 'STORAGE_URL', ownerFile);
   const client = storageClient();
-  const put = async (path, body, type) => {
+  return async (path, body, type) => {
     const res = await client.fetch(`${storage}/media/${path}`, {
       method: 'PUT',
       body,
@@ -140,7 +141,37 @@ async function addPictures(db) {
     });
     if (!res.ok) throw new Error(`${path} was not saved (${res.status})`);
   };
-  await pictures(db, put, list, (await import(list)).default);
+}
+
+async function addPictures(db) {
+  const list = pathToFileURL(resolve(contentFile));
+  await pictures(db, publicBucket(), list, (await import(list)).default);
+}
+
+/** The main resume, which everyone may download. Its old version stays in the table, switched off. */
+async function addResume(db) {
+  const body = readFileSync(resolve(contentFile));
+  if (body.subarray(0, 5).toString() !== '%PDF-') throw new Error('That is not a PDF.');
+  if (!/^[a-z0-9-]+\.pdf$/.test(fileName ?? '')) {
+    throw new Error('Give a name for visitors, such as my-name-resume.pdf');
+  }
+  const mark = createHash('sha256').update(body).digest('hex').slice(0, 10);
+  const path = `resume/${mark}/${fileName}`;
+  await publicBucket()(path, body, 'application/pdf');
+  await db.query('begin');
+  try {
+    await db.query('update resumes set is_main = false where is_main');
+    await db.query(
+      `insert into resumes (name, file_name, path, bytes, is_main) values ('Main resume', $1, $2, $3, true)
+       on conflict (path) do update set is_main = true, deleted_at = null`,
+      [fileName, path, body.length],
+    );
+    await db.query('commit');
+  } catch (error) {
+    await db.query('rollback');
+    throw error;
+  }
+  console.log(`The main resume is ${path}, ${body.length / 1000}kB.`);
 }
 
 async function checkBuckets() {
@@ -199,12 +230,13 @@ if (command === 'check') {
   ]);
   if (wrong) process.exitCode = 1;
 } else {
-  if (['load', 'pictures'].includes(command) && !contentFile)
+  if (['load', 'pictures', 'resume'].includes(command) && !contentFile)
     throw new Error('Name the content file');
   const work = {
     migrate,
     'app-password': appPassword,
     pictures: addPictures,
+    resume: addResume,
     load: async (db) => load(db, (await import(pathToFileURL(resolve(contentFile)))).default),
   }[command];
   await connected(need(owner, 'DATABASE_OWNER_URL', ownerFile), work);

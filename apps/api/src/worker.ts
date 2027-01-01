@@ -36,6 +36,23 @@ async function photo(path: string, storage: string) {
   });
 }
 
+/** The main resume, from the same bucket. Its name for the visitor is the last part of the address. */
+async function resume(path: string, storage: string) {
+  if (!storage || !/^\/resume\/[a-f0-9]{10}\/[a-z0-9-]+\.pdf$/.test(path)) return notFound();
+  const found = await fetch(`${storage}/media${path}`);
+  if (!found.ok) return notFound();
+  return new Response(found.body, {
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': 'attachment',
+      // Short, because a resume that was replaced should disappear soon.
+      'Cache-Control': 'public, max-age=300',
+      'X-Robots-Tag': 'noindex',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+}
+
 /** Files in dist/ are served before this runs. Everything else gets here. */
 export default {
   async fetch(request, env, ctx) {
@@ -47,6 +64,7 @@ export default {
       return api.fetch(request, env, ctx);
     }
     if (pathname.startsWith('/photos/')) return photo(pathname.slice(8), env.STORAGE_URL);
+    if (pathname.startsWith('/resume/')) return resume(pathname, env.STORAGE_URL);
     if (!request.headers.get('Accept')?.includes('text/html')) return notFound();
 
     // The admin is one app. Its own addresses all open the same page.
