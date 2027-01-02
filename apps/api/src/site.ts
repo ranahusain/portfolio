@@ -5,7 +5,7 @@ import { buildSite, type MediaRow, type Row } from '@portfolio/content';
  * The website as it is saved now, with everything private left out. With the code of a private
  * link, it is null when that link is off or too old.
  */
-export async function readSite(databaseUrl: string | undefined, code?: string) {
+export async function readSite(databaseUrl: string | undefined, check: string, code?: string) {
   if (!databaseUrl) throw new Error('DATABASE_URL is missing.');
   const sql = neon(databaseUrl);
   const [items, media, resumes, links] = await sql.transaction(
@@ -25,6 +25,6 @@ export async function readSite(databaseUrl: string | undefined, code?: string) {
   return buildSite(items as Row[], media as MediaRow[], {
     photos: '/photos/',
     resume: main?.address ?? null,
-    form: false,
+    check,
   });
 }

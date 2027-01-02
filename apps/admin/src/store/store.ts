@@ -18,15 +18,19 @@ import {
   filesOf,
   join,
   type Known,
+  type MessageEdit,
+  messagesOf,
   onlyHere,
   partsOf,
   readFile,
+  readMessage,
   readRow,
   rowsOf,
   type Saved,
   type Content as ServerContent,
   type ServerFile,
   type ServerItem,
+  type ServerMessage,
   type ServerResumes,
   type Waiting,
   waitingIn,
@@ -49,6 +53,8 @@ type Extra = {
   link: ServerContent['link'];
   /** How often visitors downloaded the main resume this month. */
   resumeMonth: number;
+  /** After how many months old messages go to the trash. */
+  cleanUp: number | null;
   canUndo: boolean;
   canRedo: boolean;
 };
@@ -78,6 +84,7 @@ let extra: Extra = {
   publishFailed: '',
   link: null,
   resumeMonth: 0,
+  cleanUp: null,
   canUndo: false,
   canRedo: false,
 };
@@ -109,6 +116,11 @@ export const getState = () => whole;
 let known = new Map<string, Known>();
 let knownFiles = new Map<string, FileEdit>();
 let knownMoved: State['moved'] = [];
+let knownMail = new Map<string, MessageEdit>();
+const changedMail = (from: State) =>
+  [...messagesOf(from).values()].filter(
+    (m) => knownMail.has(m.id) && !same(m, knownMail.get(m.id)),
+  );
 /** Resumes that are in the trash on the server. */
 let knownBin: string[] = [];
 /** Just uploaded. An answer that was already on its way may not know these yet. */
@@ -128,8 +140,9 @@ let keptOwn: Own | null = null;
 /** The parts that stay on this device. */
 const ownOf = (s: State): Own => ({
   prefs: s.prefs,
-  messages: s.messages,
-  trash: s.trash.filter((t) => !t.items && !t.resume && !(t.media && knownFiles.has(t.media.id))),
+  trash: s.trash.filter(
+    (t) => !t.items && !t.resume && !t.message && !(t.media && knownFiles.has(t.media.id)),
+  ),
   schedule: s.schedule,
   backups: s.backups,
   media: s.media.filter(onlyHere),
@@ -171,13 +184,17 @@ async function save() {
   );
   const here = filesOf(state);
   const bin = new Set(state.trash.map((t) => t.resume?.id));
+  const mail = changedMail(state);
+  const hereMail = messagesOf(state);
+  const goneMail = [...knownMail.keys()].filter((id) => !hereMail.has(id));
   const goneFiles = [
+    ...goneMail,
     ...[...knownFiles.keys()].filter((id) => !here.has(id)),
     ...knownBin.filter((id) => !bin.has(id)),
   ];
   const { moved } = state;
   const newMoved = !same(moved, knownMoved);
-  if (!list.length && !files.length && !goneFiles.length && !newMoved) {
+  if (!list.length && !files.length && !mail.length && !goneFiles.length && !newMoved) {
     setExtra({ saving: 'saved', problem: '' });
     return;
   }
@@ -187,6 +204,7 @@ async function save() {
       await ask('/forget-files', { ids: goneFiles });
       for (const id of goneFiles) {
         knownFiles.delete(id);
+        knownMail.delete(id);
         justAdded.delete(id);
       }
       knownBin = knownBin.filter((id) => !goneFiles.includes(id));
@@ -195,6 +213,7 @@ async function save() {
       items: list.flatMap((w) => (w.row ? [{ ...w.row, revision: w.revision }] : [])),
       gone: list.flatMap((w) => (w.row ? [] : [{ id: w.id, revision: w.revision }])),
       media: files.map(([, f]) => f),
+      messages: mail,
       ...(newMoved && { moved }),
     });
     for (const w of list) {
@@ -203,6 +222,7 @@ async function save() {
       else if (revision) known.set(w.id, { row: w.row, revision });
     }
     for (const [id, f] of files) knownFiles.set(id, f);
+    for (const m of mail) knownMail.set(m.id, m);
     knownMoved = moved;
     tries = 0;
     setExtra({ problem: '' });
@@ -348,7 +368,11 @@ function goTo(from: Step[], to: Step[]) {
   if (!back) return;
   to.push(step());
   last = { mark: '', time: 0 };
-  state = { ...state, ...back };
+  // Steps are about the content. Files, resumes and messages in the trash stay where they are now,
+  // because something that is in no list at all is deleted for good.
+  const trash = [...state.trash.filter((t) => !t.items), ...back.trash.filter((t) => t.items)];
+  trash.sort((a, b) => b.when.localeCompare(a.when));
+  state = { ...state, ...back, trash };
   extra = { ...extra, saving: 'saving', canUndo: past.length > 0, canRedo: future.length > 0 };
   tell();
   keepSoon();
@@ -367,6 +391,32 @@ export function addFile(file: ServerFile): Media {
   tell();
   channel?.postMessage('saved');
   return media;
+}
+
+/* Messages ---------------------------------------------------------------- */
+
+/** Sends a test through the same way as a visitor. Gives its id, and if the email went out. */
+export async function sendTest() {
+  const { message, sent } = await ask<{ message: ServerMessage; sent: boolean }>(
+    '/messages/test',
+    {},
+  );
+  await refresh();
+  channel?.postMessage('saved');
+  return { id: message.id, sent };
+}
+/** Tries the email alerts that didn't arrive again. True when all of them went out. */
+export async function alertAgain() {
+  const { failed } = await ask<{ failed: number }>('/messages/alerts', {});
+  await refresh();
+  return failed === 0;
+}
+/** Gives how many old messages went to the trash. */
+export async function setCleanUp(months: number | null) {
+  await saveNow();
+  const { moved } = await ask<{ moved: number }>('/messages/clean-up', { months });
+  await refresh();
+  return moved;
 }
 
 /* Resumes ----------------------------------------------------------------- */
@@ -466,6 +516,23 @@ function take(content: ServerContent, edits: Waiting[]) {
   const own = ownOf(state);
   const media = files.filter((f) => !f.deleted).map((f) => f.media);
   const resumes = readResumes(content.resumes);
+  const mailEdits = new Map(changedMail(state).map((m) => [m.id, m]));
+  const goneNow = new Set([...knownMail.keys()].filter((id) => !messagesOf(state).has(id)));
+  // Something you changed a moment ago wins from what the server still has.
+  const mail = content.messages.list
+    .filter((m) => !goneNow.has(m.id))
+    .map((m) => ({ ...m, ...mailEdits.get(m.id) }));
+  const mailTrash = mail
+    .filter((m) => m.deleted)
+    .map(
+      (m): Trashed => ({
+        id: m.id,
+        when: new Date(m.deleted ?? '').toISOString(),
+        name: m.name,
+        what: 'Message',
+        message: readMessage(m),
+      }),
+    );
   const fileTrash = files
     .filter((f) => f.deleted)
     .map(({ media: m, deleted }) => ({
@@ -485,8 +552,9 @@ function take(content: ServerContent, edits: Waiting[]) {
     edited,
     media: [...media, ...own.media],
     resumes: resumes.list,
-    trash: [...own.trash, ...fileTrash, ...resumes.trash, ...parts.trash].sort((a, b) =>
-      b.when.localeCompare(a.when),
+    messages: mail.filter((m) => !m.deleted).map(readMessage),
+    trash: [...own.trash, ...mailTrash, ...fileTrash, ...resumes.trash, ...parts.trash].sort(
+      (a, b) => b.when.localeCompare(a.when),
     ),
     moved: same(state.moved, knownMoved) ? content.moved : state.moved,
     versions: content.versions.map((v) => {
@@ -495,6 +563,16 @@ function take(content: ServerContent, edits: Waiting[]) {
     }),
   };
   knownMoved = content.moved;
+  knownMail = new Map(
+    content.messages.list.map((m) => {
+      const message = readMessage(m);
+      const deleted = m.deleted && new Date(m.deleted).toISOString();
+      const one = deleted
+        ? { messages: [], trash: [{ id: m.id, when: deleted, name: '', what: '', message }] }
+        : { messages: [message], trash: [] };
+      return [m.id, messagesOf(one).get(m.id) as MessageEdit];
+    }),
+  );
   const edits2 = [...filesOf(before)].filter(
     ([id, f]) => knownFiles.has(id) && !same(f, knownFiles.get(id)),
   );
@@ -512,7 +590,12 @@ function take(content: ServerContent, edits: Waiting[]) {
     future = [];
     extra = { ...extra, canUndo: false, canRedo: false };
   }
-  extra = { ...extra, link: content.link, resumeMonth: content.resumes.month };
+  extra = {
+    ...extra,
+    link: content.link,
+    resumeMonth: content.resumes.month,
+    cleanUp: content.messages.months,
+  };
   tell();
 }
 
@@ -541,25 +624,12 @@ async function begin() {
     setExtra({ loading: out ? 'signed-out' : 'failed' });
   }
 }
-/** Empties old trash, and moves old messages there when you asked for that. */
+/** Empties old trash. */
 export function tidy() {
   const before = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
   const month = before(30);
-  const months = Number(state.prefs.cleanUp ?? 0);
-  const limit = months ? before(months * 30.4) : '';
-  const old = state.messages.filter(
-    (m) => (limit && !m.saved && m.when < limit) || (m.place === 'spam' && m.when < month),
-  );
-  const trash = [
-    ...old
-      .filter((m) => m.place !== 'spam')
-      .map(
-        (m): Trashed => ({ id: newId(), when: today(), name: m.name, what: 'Message', message: m }),
-      ),
-    ...state.trash.filter((t) => t.when > month),
-  ];
-  if (!old.length && trash.length === state.trash.length) return;
-  change({ trash, messages: state.messages.filter((m) => !old.includes(m)) });
+  const trash = state.trash.filter((t) => t.when > month);
+  if (trash.length !== state.trash.length) change({ trash });
 }
 let started = false;
 /** Runs once, when the admin opens. */

@@ -47,6 +47,7 @@ beforeAll(async () => {
       },
       visit: async () => 200,
       address: site,
+      check: 'key',
       code: __CODE__,
       secret: 'only for tests',
       later: () => {},
@@ -221,4 +222,30 @@ test('after being signed out, the edit is still there', async () => {
   cookie = mine;
   expect(a.role().data.title).toBe('Almost lost');
   expect((await saved(id))?.data.title).not.toBe('Almost lost');
+});
+
+test('undo never deletes a message that is in the trash', async () => {
+  await db.query("insert into messages (name, email, body) values ('Sara', 's@example.org', 'Hi')");
+  const a = await device();
+  a.editRole({ title: 'Something to undo' });
+  const [message] = a.getState().messages;
+  if (!message) throw new Error('The message did not arrive.');
+  const gone = { id: message.id, when: a.today(), name: 'Sara', what: 'Message', message };
+  a.change({ messages: [], trash: [gone, ...a.getState().trash] });
+  a.undo();
+  await a.saveNow();
+  expect(a.getState().trash.map((t) => t.message?.name)).toContain('Sara');
+  const { rows } = await db.query('select deleted_at is not null as gone from messages');
+  expect(rows).toEqual([{ gone: true }]);
+});
+
+test('what you do with a message is there on every device', async () => {
+  await db.query("insert into messages (name, email, body) values ('Sara', 's@example.org', 'Hi')");
+  const a = await device();
+  const more = { label: 'Job', note: 'Call her', saved: true, unread: false };
+  a.change({ messages: a.getState().messages.map((m) => ({ ...m, ...more, place: 'archive' })) });
+  await a.saveNow();
+  const b = await device();
+  expect(b.getState().messages).toMatchObject([{ ...more, place: 'archive', text: ['Hi'] }]);
+  expect(b.extra().saving).toBe('saved');
 });

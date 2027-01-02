@@ -93,6 +93,7 @@ export function prepare(kv, name, content, { code, tags, program }) {
   const { pages, online: about } = program.makePages(content, {
     address: settings.SITE_URL,
     tags,
+    check: settings.TURNSTILE_KEY,
   });
   const build = Date.now().toString(36);
   kv.writeAll(

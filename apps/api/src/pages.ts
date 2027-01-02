@@ -29,10 +29,12 @@ type Settings = {
 
 const policy = [
   "default-src 'self'",
+  // Cloudflare Turnstile, the spam check of the contact form.
+  "script-src 'self' https://challenges.cloudflare.com",
   "img-src 'self' data:",
   // React writes sizes and colours in style attributes.
   "style-src 'self' 'unsafe-inline'",
-  'frame-src https://www.youtube-nocookie.com https://player.vimeo.com',
+  'frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com https://player.vimeo.com',
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'self'",

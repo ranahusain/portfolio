@@ -6,18 +6,20 @@ import { deviceOf } from './door';
 import { Refused, type Tools } from './tools';
 
 /** What the browser needs to make every page of one version. */
-const parts = (version: string) => `json_build_object(
+const parts = (version: string, check: string) => `json_build_object(
+  'check', '${/^[\w.-]*$/.test(check) ? check : ''}',
   'rows', ${version}.snapshot,
   'media', (select coalesce(json_agg(m), '[]') from (
      select id, description, width, height, focus_x, focus_y, path, sizes from media
      where state = 'ready' and mime like 'image/%' and ${version}.snapshot::text like '%' || id || '%') m),
   'resume', ${mainAddress},
   'redirects', (select coalesce(json_object_agg(from_path, to_path), '{}') from redirects))`;
-const started = `json_build_object('version', v.id::text, 'content', ${parts('v')})::text as body`;
 const build = (at: string | Date) => new Date(at).getTime().toString(36);
 
 export function publishing(router: Router, tools: Tools) {
   const { db, pages } = tools;
+  const content = parts('v', tools.check);
+  const started = `json_build_object('version', v.id::text, 'content', ${content})::text as body`;
   /** An old tab would make pages that ask for files that are gone. */
   const sameCode = (code: unknown) => {
     if (code !== tools.code) throw new Refused(409, 'new_code');
@@ -87,7 +89,7 @@ export function publishing(router: Router, tools: Tools) {
       throw new Refused(409, 'build_not_found');
     }
     const [row] = await db(
-      `select v.number, v.created_at, ${parts('v')}::text as content,
+      `select v.number, v.created_at, ${content}::text as content,
          (select coalesce(json_object_agg(from_path, to_path), '{}') from redirects) as redirects
        from versions v where id = $1`,
       [req.params.id],

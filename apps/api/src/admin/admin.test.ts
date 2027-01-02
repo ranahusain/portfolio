@@ -8,7 +8,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app';
 import { resumeFor } from '../resume';
 import { admin } from '.';
-import type { AuthAnswer, Tools } from './tools';
+import type { AuthAnswer, Mail, Tools } from './tools';
 
 const folder = fileURLToPath(new URL('../../../../db/migrations/', import.meta.url).href);
 const userId = '00000000-0000-4000-8000-0000000000aa';
@@ -23,6 +23,8 @@ const kv = new Map<string, string>();
 /** What the browser has sent to the storage: the address of each file, and its size. */
 const stored = new Map<string, number>();
 let removed: string[] = [];
+let mails: Mail[] = [];
+let mailDown = false;
 
 const tools: Tools = {
   storage: {
@@ -67,6 +69,12 @@ const tools: Tools = {
     if (address.includes('quiet')) throw new Error('no answer');
     return Number(/\d{3}/.exec(address)?.[0] ?? 200);
   },
+  human: async (given) => given === 'person',
+  mail: async (mail) => {
+    if (mailDown) throw new Error('no mail');
+    mails.push(mail);
+  },
+  check: 'key',
   address: site,
   code: 'abc',
   secret: 'only for tests',
@@ -109,6 +117,8 @@ beforeEach(async () => {
   kv.clear();
   stored.clear();
   removed = [];
+  mails = [];
+  mailDown = false;
 });
 
 describe('signing in', () => {
@@ -572,5 +582,165 @@ describe('resumes', () => {
     await Promise.all(waiting);
     expect(removed).toEqual([`resumes/${sent.path}`]);
     expect(await count('resumes')).toBe(0);
+  });
+});
+
+describe('messages', () => {
+  const field = (name: string, type: string, needed = true) => ({
+    name,
+    type,
+    needed,
+    choices: [],
+  });
+  // Without "show" and "blockSpam", because their normal value is on.
+  const form = {
+    button: 'Send',
+    thanks: 'Thanks',
+    failed: 'Failed',
+    fields: [
+      field('Your name', 'short'),
+      field('Email', 'email'),
+      field('About', 'short', false),
+      field('Message', 'long'),
+    ],
+  };
+  const good = { 'Your name': 'Sara', Email: 'sara@example.org', About: 'A role', Message: 'Hi' };
+  const online = (data = {}, draft = {}) =>
+    tools.db(
+      `insert into items (kind, draft, published)
+       values ('form', $1::jsonb, jsonb_build_object('data', $2::jsonb))`,
+      [JSON.stringify({ emailAlert: true, ...draft }), JSON.stringify({ ...form, ...data })],
+    );
+  const write = async (answers: object = good, more = {}, headers = {}) => {
+    const res = await request(app)
+      .post('/api/messages')
+      .set({ Origin: site, 'cf-connecting-ip': '2.2.2.2', ...headers })
+      .send({ answers, check: 'person', ...more });
+    await Promise.all(waiting);
+    return res;
+  };
+  const inbox = async (Cookie: string) =>
+    (await request(app).get('/api/admin/content').set({ Cookie }).expect(200)).body.messages.list;
+
+  it('a message arrives in the inbox and by email, and code in it stays text', async () => {
+    await online();
+    const code = '<script>alert(1)</script>\nBcc: x@example.com';
+    expect((await write({ ...good, 'Your name': 'Sara\nBcc: x', Message: code })).status).toBe(200);
+    const [m] = await inbox(await cookie());
+    expect(m).toMatchObject({ name: 'Sara Bcc: x', email: 'sara@example.org', body: code });
+    expect(m).toMatchObject({ spam: false, read: false, alert: null });
+    expect(mails).toHaveLength(1);
+    expect(mails[0]).toMatchObject({ to: 'me@example.com', replyTo: 'sara@example.org' });
+    expect(mails[0]?.subject).toBe('New message from Sara Bcc: x');
+    expect(mails[0]?.text).toContain(code);
+  });
+
+  it('a failed email never loses the message, and can be sent again', async () => {
+    await online();
+    mailDown = true;
+    await write();
+    const Cookie = await cookie();
+    expect((await inbox(Cookie))[0].alert).toBe('failed');
+    mailDown = false;
+    const again = await from('/messages/alerts', {}, { Cookie }).expect(200);
+    expect(again.body).toEqual({ sent: 1, failed: 0 });
+    expect((await inbox(Cookie))[0].alert).toBeNull();
+    await from('/messages/alerts', {}, { Cookie }).expect(200);
+    expect(mails).toHaveLength(1);
+  });
+
+  it('keeps spam apart, without an email', async () => {
+    await online();
+    await write(good, { check: 'robot' });
+    await write(good, { extra: 'buy this' });
+    expect((await inbox(await cookie())).map((m: { spam: boolean }) => m.spam)).toEqual([
+      true,
+      true,
+    ]);
+    expect(mails).toEqual([]);
+  });
+
+  it('sends no email when you turned that off, and checks nothing when that is off', async () => {
+    await online({ blockSpam: false }, { emailAlert: false });
+    await write(good, { check: '' });
+    const [m] = await inbox(await cookie());
+    expect([m.spam, m.alert, mails.length]).toEqual([false, null, 0]);
+  });
+
+  it.each([
+    ['no name', { ...good, 'Your name': ' ' }],
+    ['a broken email address', { ...good, Email: 'sara' }],
+    ['two email addresses', { ...good, Email: 'a@b.co,c@d.co' }],
+    ['something else than text', { ...good, Message: { a: 1 } }],
+    ['a very long text', { ...good, Message: 'a'.repeat(5001) }],
+    ['nothing', {}],
+  ])('refuses %s', async (_, answers) => {
+    await online();
+    expect((await write(answers)).status).toBe(400);
+    expect(await count('messages')).toBe(0);
+  });
+
+  it('accepts a page that was opened before the form changed', async () => {
+    await online();
+    expect((await write({ 'Old question': 'Old answer', Message: 'Hi' })).status).toBe(200);
+    expect((await inbox(await cookie()))[0].answers['Old question']).toBe('Old answer');
+  });
+
+  it('stops after five in an hour, for one visitor only', async () => {
+    await online();
+    for (let i = 0; i < 5; i++) expect((await write()).status).toBe(200);
+    expect((await write()).status).toBe(429);
+    expect((await write(good, {}, { 'cf-connecting-ip': '3.3.3.3' })).status).toBe(200);
+    expect(await count('messages')).toBe(6);
+  });
+
+  it('is closed for other websites, and when the form is off', async () => {
+    await online({ show: false });
+    expect((await write()).status).toBe(404);
+    expect((await write(good, {}, { Origin: 'https://evil.example' })).status).toBe(403);
+  });
+
+  it('saves what you change, and deletes for good', async () => {
+    await online();
+    await write();
+    const Cookie = await cookie();
+    const [{ id }] = await inbox(Cookie);
+    const edit = { id, label: 'Job', saved: true, spam: false, note: 'Call', read: true };
+    const messages = [{ ...edit, archived: true, replied: null, deleted: null }];
+    await from('/save', { messages }, { Cookie }).expect(200);
+    expect((await inbox(Cookie))[0]).toMatchObject({ ...edit, archived: true });
+    const gone = [{ ...messages[0], deleted: new Date().toISOString() }];
+    await from('/save', { messages: gone }, { Cookie }).expect(200);
+    await from('/forget-files', { ids: [id] }, { Cookie }).expect(200);
+    expect(await count('messages')).toBe(0);
+  });
+
+  it('cleans up old messages, but not the saved ones', async () => {
+    await tools.db(
+      `insert into messages (name, starred, spam, created_at, deleted_at) values
+       ('old', false, false, now() - interval '4 months', null),
+       ('saved', true, false, now() - interval '4 months', null),
+       ('new', false, false, now(), null),
+       ('spam', false, true, now() - interval '31 days', null),
+       ('trash', false, false, now(), now() - interval '31 days')`,
+    );
+    const Cookie = await cookie();
+    const res = await from('/messages/clean-up', { months: 3 }, { Cookie }).expect(200);
+    expect(res.body).toEqual({ moved: 1 });
+    const left = await inbox(Cookie);
+    const now = left.map((m: { name: string; deleted: string }) => [m.name, Boolean(m.deleted)]);
+    expect(now.sort()).toEqual([
+      ['new', false],
+      ['old', true],
+      ['saved', false],
+    ]);
+    await from('/messages/clean-up', { months: 0 }, { Cookie }).expect(400);
+  });
+
+  it('sends a test the same way', async () => {
+    const Cookie = await cookie();
+    const res = await from('/messages/test', {}, { Cookie }).expect(200);
+    expect(res.body.sent).toBe(true);
+    expect(mails[0]?.text).toContain('This is a test');
   });
 });

@@ -22,6 +22,12 @@ export type Tools = {
   storage?: Storage;
   /** Opens a public web address and gives the number it answers with, such as 404. */
   visit: (address: string) => Promise<number>;
+  /** Asks Cloudflare Turnstile if a person sent the form. Without it nothing is checked. */
+  human?: (answer: string) => Promise<boolean>;
+  /** Sends one email to you. Without it there are no alerts. */
+  mail?: (mail: Mail) => Promise<void>;
+  /** The public key of Turnstile. Without it the contact form is not shown. */
+  check: string;
   /** Where the website is, such as "https://example.com". */
   address: string;
   /** The mark of the code that is running. */
@@ -31,6 +37,7 @@ export type Tools = {
   /** Work that may go on after the answer. */
   later: (work: Promise<unknown>) => void;
 };
+export type Mail = { id: string; to: string; replyTo: string; subject: string; text: string };
 export type AuthAnswer = { status: number; code: string; userId?: string; cookie?: string };
 
 /** An answer with a short name, that the admin turns into words. */

@@ -9,13 +9,14 @@ export type Published = {
     media: unknown[];
     resume: string | null;
     redirects: Record<string, string>;
+    check: string;
   };
 };
 type Program = {
   wrongIn: (rows: Item[]) => string[];
   makePages: (
     content: Published['content'],
-    options: { address: string; tags: string },
+    options: { address: string; tags: string; check: string },
   ) => { pages: Record<string, string>; online: object };
 };
 
@@ -53,6 +54,7 @@ export async function publishAll(start: () => Promise<Published>, say: (done: nu
   const { pages, online } = program.makePages(content, {
     address: location.origin,
     tags: made.tags,
+    check: content.check,
   });
   const list = Object.entries(pages);
   let sent = 0;

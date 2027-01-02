@@ -880,6 +880,13 @@
 .form > [role="alert"]:empty {
   display: none;
 }
+.form-extra {
+  position: absolute;
+  left: -9999px;
+}
+.form-check:empty {
+  display: none;
+}
 .form-sent {
   padding: 32px;
   border-radius: var(--leaf-card);

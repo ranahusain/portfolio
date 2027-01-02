@@ -1,6 +1,7 @@
 import type { Site } from '@portfolio/content';
 import express from 'express';
 import { admin, type Tools } from './admin';
+import { messages } from './messages';
 
 export type AppInfo = {
   version: 'local' | 'test' | 'live';
@@ -29,7 +30,10 @@ export function createApp(info: AppInfo) {
   });
 
   const { site, preview, tools } = info;
-  if (tools) app.use('/api/admin', admin(tools));
+  if (tools) {
+    app.use('/api/admin', admin(tools));
+    app.use('/api/messages', messages(tools));
+  }
 
   if (preview) {
     app.get('/api/preview/:code', async (req, res) => {

@@ -1,7 +1,7 @@
 import { schemas } from '@portfolio/content';
 import { nameFor } from './names.ts';
 import { same } from './paths.ts';
-import type { Item, Media, Resume, State, Trashed, Version } from './types.ts';
+import type { Item, Media, Message, Resume, State, Trashed, Version } from './types.ts';
 
 /** How the admin's state and the rows of the database become each other. No internet in here. */
 
@@ -30,6 +30,7 @@ export type Content = {
   moved: State['moved'];
   versions: Version[];
   resumes: ServerResumes;
+  messages: { list: ServerMessage[]; months: number | null };
   link: { code: string; until: string } | null;
 };
 
@@ -172,4 +173,64 @@ export function filesOf({ media, trash }: Pick<State, 'media' | 'trash'>) {
   for (const t of trash) if (t.media) add(t.media, t.when);
   for (const m of media) add(m, null);
   return files;
+}
+
+/* Messages ---------------------------------------------------------------- */
+
+export type MessageEdit = Pick<Message, 'id' | 'label' | 'saved' | 'note'> & {
+  spam: boolean;
+  read: boolean;
+  archived: boolean;
+  replied: string | null;
+  deleted: string | null;
+};
+export type ServerMessage = Omit<MessageEdit, 'label'> & {
+  label: string | null;
+  name: string;
+  email: string;
+  body: string;
+  answers: Record<string, string>;
+  when: string;
+  alert: string | null;
+};
+export function readMessage(from: ServerMessage): Message {
+  const { id, name, email, body, saved, note, alert } = from;
+  const text = body.split(/\n{2,}/).filter((p) => p.trim());
+  const used = new Set([name, email, body, ...text]);
+  return {
+    id,
+    name,
+    email,
+    text,
+    about: Object.entries(from.answers).filter(
+      ([, a]) => a && !used.has(a) && !body.includes(a) && !name.includes(a),
+    ),
+    when: iso(from.when),
+    label: from.label ?? 'Other',
+    unread: !from.read,
+    saved,
+    replied: Boolean(from.replied),
+    ...(from.replied && { repliedOn: iso(from.replied) }),
+    place: from.spam ? 'spam' : from.archived ? 'archive' : 'inbox',
+    note,
+    alert,
+  };
+}
+export function messagesOf({ messages, trash }: Pick<State, 'messages' | 'trash'>) {
+  const edits = new Map<string, MessageEdit>();
+  const add = (m: Message, deleted: string | null) =>
+    edits.set(m.id, {
+      id: m.id,
+      label: m.label,
+      saved: m.saved,
+      note: m.note,
+      spam: m.place === 'spam',
+      archived: m.place === 'archive',
+      read: !m.unread,
+      replied: m.replied ? (m.repliedOn ?? m.when) : null,
+      deleted,
+    });
+  for (const t of trash) if (t.message) add(t.message, t.when);
+  for (const m of messages) add(m, null);
+  return edits;
 }

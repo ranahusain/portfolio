@@ -5,7 +5,7 @@ import { NOT_FOUND, renderSite, type Wake } from './publish.tsx';
 
 const { rows, media } = sample();
 const site = (more: Partial<Site> = {}): Site => ({
-  ...buildSite(rows, media, { photos: '/photos/', form: false }),
+  ...buildSite(rows, media, { photos: '/photos/' }),
   ...more,
 });
 const make = (s = site()) =>
@@ -73,6 +73,8 @@ test('only the photo at the top loads at once', () => {
   expect(html.match(/<img[^>]*loading="eager"/g)).toHaveLength(1);
 });
 
-test('the contact form can be left out', () => {
+test('the contact form needs the key of its spam check', () => {
   expect(make().pages['/']).not.toContain('<form');
+  const ready = buildSite(rows, media, { photos: '/photos/', check: 'key' });
+  expect(make(ready).pages['/']).toContain('<form');
 });

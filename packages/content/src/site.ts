@@ -48,8 +48,8 @@ type Options = {
   resume?: string | null;
   /** Keeps empty places for photos and empty groups, to see the whole design. */
   preview?: boolean;
-  /** The contact form is left out while messages can't be received. */
-  form?: boolean;
+  /** The public key of the spam check. The form is left out when it needs one and has none. */
+  check?: string;
 };
 
 const albumTypes = {
@@ -67,7 +67,7 @@ const given = <T>(value: T | null | undefined): value is T => value !== null && 
  * so are facts that are still missing. Nothing else leaves the server.
  */
 export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
-  const { photos, resume = null, preview = false, form: withForm = true } = options;
+  const { photos, resume = null, preview = false, check = '' } = options;
 
   type Item<K extends Kind> = Content<K> & { id: string; slug: string; parent: string | null };
   const byKind = new Map<string, unknown[]>();
@@ -397,12 +397,13 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
           links: places.filter((p) => p.to !== 'file'),
           files: places.filter((p) => p.to === 'file'),
           form:
-            form.show && withForm
+            form.show && (preview || check || !form.blockSpam)
               ? {
                   fields: form.fields,
                   button: form.button,
                   thanks: form.thanks,
                   failed: form.failed,
+                  check: form.blockSpam ? check : '',
                 }
               : null,
         };

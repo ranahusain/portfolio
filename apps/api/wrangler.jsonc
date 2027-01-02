@@ -16,7 +16,8 @@
     "CODE": "",
     "SITE_URL": "http://localhost:8787",
     "STORAGE_URL": "",
-    "AUTH_URL": ""
+    "AUTH_URL": "",
+    "TURNSTILE_KEY": "1x00000000000000000000AA"
   },
   "kv_namespaces": [{ "binding": "PAGES" }],
   "env": {
@@ -27,7 +28,9 @@
         "CODE": "",
         "SITE_URL": "https://portfolio-test.hussainashraf.workers.dev",
         "STORAGE_URL": "https://br-rapid-thunder-bhwod2ji.storage.c-10.eu-central-1.aws.neon.tech",
-        "AUTH_URL": "https://ep-bitter-night-bhivdzm0.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth"
+        "AUTH_URL": "https://ep-bitter-night-bhivdzm0.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth",
+        // The public test key of Cloudflare. It lets everybody through.
+        "TURNSTILE_KEY": "1x00000000000000000000AA"
       },
       "kv_namespaces": [{ "binding": "PAGES", "id": "55d106209c234eb0b62337160c18b9aa" }]
     },
@@ -38,7 +41,9 @@
         "CODE": "",
         "SITE_URL": "https://portfolio.hussainashraf.workers.dev",
         "STORAGE_URL": "https://br-holy-star-bhnlcdim.storage.c-10.eu-central-1.aws.neon.tech",
-        "AUTH_URL": "https://ep-empty-frost-bhm7j4m0.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth"
+        "AUTH_URL": "https://ep-empty-frost-bhm7j4m0.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth",
+        // Public. While it is empty, the contact form is hidden and visitors see the email address.
+        "TURNSTILE_KEY": ""
       },
       "kv_namespaces": [{ "binding": "PAGES", "id": "3b0e8f42b6d54721a6f7b5d7b8715c39" }]
     }

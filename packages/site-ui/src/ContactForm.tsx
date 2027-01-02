@@ -6,12 +6,15 @@ import {
   type SubmitEvent,
   useContext,
   useId,
+  useRef,
   useState,
 } from 'react';
+import { type Check, startCheck } from './turnstile.ts';
 
 type Form = NonNullable<Extract<SiteSection, { type: 'contact' }>['form']>;
 type Field = Form['fields'][number];
 
+const most = { short: 200, email: 254, long: 5000 };
 const hints: Record<string, string> = {
   'Your name': 'Sara Malik',
   Email: 'sara@company.com',
@@ -41,6 +44,11 @@ export function ContactForm({ form, email }: { form: Form; email: string | null 
   const look = useContext(FormLook);
   const [found, setWrong] = useState<Record<string, string>>({});
   const [now, setState] = useState<'writing' | 'sending' | 'sent' | 'failed'>('writing');
+  const place = useRef<HTMLDivElement>(null);
+  const spam = useRef<Check | null>(null);
+  const begin = () => {
+    if (form.check && place.current) spam.current ??= startCheck(form.check, place.current);
+  };
   const state = look && look !== 'mistakes' ? look : now;
   const wrong =
     look === 'mistakes'
@@ -63,15 +71,27 @@ export function ContactForm({ form, email }: { form: Form; email: string | null 
       return;
     }
     setState('sending');
-    const ok = await fetch('/api/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(Object.fromEntries(answers)),
-    }).then(
-      (res) => res.ok,
-      () => false,
-    );
-    setState(ok ? 'sent' : 'failed');
+    begin();
+    try {
+      const check = await spam.current?.answer();
+      const res = await fetch('/api/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          answers: Object.fromEntries(
+            form.fields.map((f) => [f.name, String(answers.get(f.name) ?? '')]),
+          ),
+          check,
+          extra: answers.get('leave-empty'),
+        }),
+      });
+      if (!res.ok) throw new Error('refused');
+      setState('sent');
+    } catch {
+      // What was written stays in the form, so sending again is one tap.
+      setState('failed');
+      spam.current?.again();
+    }
   }
 
   if (state === 'sent') {
@@ -83,7 +103,13 @@ export function ContactForm({ form, email }: { form: Form; email: string | null 
   }
 
   return (
-    <form className="form" onSubmit={send} noValidate>
+    <form
+      className="form"
+      method="post"
+      onSubmit={send}
+      onFocus={look ? undefined : begin}
+      noValidate
+    >
       {form.fields.map((f, i) => {
         const key = `${id}-${i}`;
         const error = wrong[f.name];
@@ -110,7 +136,7 @@ export function ContactForm({ form, email }: { form: Form; email: string | null 
               {f.name}
             </label>
             {f.type === 'long' ? (
-              <textarea {...common} rows={4} placeholder={hints[f.name]} />
+              <textarea {...common} maxLength={most.long} rows={4} placeholder={hints[f.name]} />
             ) : f.type === 'choice' ? (
               <select {...common} defaultValue="">
                 <option value="">Choose one</option>
@@ -121,6 +147,7 @@ export function ContactForm({ form, email }: { form: Form; email: string | null 
             ) : (
               <input
                 {...common}
+                maxLength={f.type === 'email' ? most.email : most.short}
                 type={f.type === 'email' ? 'email' : 'text'}
                 autoComplete={f.type === 'email' ? 'email' : i === 0 ? 'name' : 'off'}
                 placeholder={hints[f.name]}
@@ -134,6 +161,11 @@ export function ContactForm({ form, email }: { form: Form; email: string | null 
           </div>
         );
       })}
+      {/* People don't see this one. Programs that fill in everything give themselves away. */}
+      <div className="form-extra" aria-hidden="true">
+        <input name="leave-empty" tabIndex={-1} autoComplete="off" />
+      </div>
+      <div ref={place} className="form-check" />
       <button type="submit" className="button button-light" disabled={state === 'sending'}>
         {state === 'sending' ? 'Sending' : form.button}
       </button>

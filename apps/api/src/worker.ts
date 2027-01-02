@@ -5,6 +5,7 @@ import type { AuthAnswer, Tools } from './admin/tools';
 import { createApp } from './app';
 import { publicPage, safety, soon } from './pages';
 import { resumeFor } from './resume';
+import { isHuman, sendMail } from './services';
 import { readSite } from './site';
 import { neonStorage } from './storage';
 
@@ -14,7 +15,10 @@ const {
   DATABASE_URL: database,
   AWS_ACCESS_KEY_ID: storageId,
   AWS_SECRET_ACCESS_KEY: storageKey,
-} = env as { DATABASE_URL?: string; AWS_ACCESS_KEY_ID?: string; AWS_SECRET_ACCESS_KEY?: string };
+  TURNSTILE_SECRET: turnstile,
+  RESEND_API_KEY: resend,
+  ALERT_EMAIL: alertEmail,
+} = env as unknown as Record<string, string | undefined>;
 
 async function askAuth(path: string, body: object, cookie = ''): Promise<AuthAnswer> {
   const answer = await fetch(`${env.AUTH_URL}/${path}`, {
@@ -65,6 +69,9 @@ function makeTools(url: string): Tools {
       await answer.body?.cancel();
       return answer.status;
     },
+    ...(turnstile && { human: (answer) => isHuman(answer, turnstile) }),
+    ...(resend && { mail: (mail) => sendMail(mail, resend, alertEmail) }),
+    check: env.TURNSTILE_KEY,
     address: env.SITE_URL,
     code: env.CODE,
     secret: url,
@@ -78,11 +85,11 @@ createApp({
   // Without the key of the database there is no admin.
   ...(database && {
     tools: makeTools(database),
-    preview: (code) => readSite(database, code),
+    preview: (code) => readSite(database, env.TURNSTILE_KEY, code),
   }),
   ...(env.APP_VERSION === 'local' && {
     site: async () => {
-      const site = await readSite(database);
+      const site = await readSite(database, env.TURNSTILE_KEY);
       if (!site) throw new Error('There is no content.');
       return site;
     },

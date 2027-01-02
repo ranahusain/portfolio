@@ -1,5 +1,6 @@
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Request, Response, Router } from 'express';
+import { placeOf } from '../place';
 import { Refused, type Tools } from './tools';
 
 /** The browser only accepts this name over https, for this exact address, and for every path. */
@@ -42,13 +43,6 @@ export function deviceOf(agent = '') {
         ? 'Chrome'
         : 'Safari';
   return `${system}, ${browser}`;
-}
-
-/** The same home or phone, without keeping its address. An IPv6 home has many addresses. */
-function placeOf(req: Request, secret: string) {
-  const ip = req.get('cf-connecting-ip') ?? req.ip ?? '';
-  const home = ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip;
-  return createHmac('sha256', secret).update(home).digest('hex');
 }
 
 const text = (value: unknown, most = 200) =>

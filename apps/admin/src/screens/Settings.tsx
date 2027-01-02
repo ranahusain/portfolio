@@ -43,6 +43,7 @@ import {
   itemsOf,
   makeBackup,
   remove,
+  setAt,
   signOut,
   single,
   useStore,
@@ -484,18 +485,25 @@ function SignInPanel({ start, account, failed, read }: AccountProps & { start: s
 }
 
 function Alerts() {
-  const { prefs } = useStore();
+  const { prefs, draft } = useStore();
+  const form = single(draft, 'form');
   const line = (name: string, label: string) => (
     <Toggle label={label} on={prefs[name] !== false} onChange={(on) => setPref(name, on)} />
   );
   return (
     <Panel title="Email me when">
       <div>
-        {line('mailMessage', 'A message arrives')}
+        {form && (
+          <Toggle
+            label="A message arrives"
+            on={form.data.emailAlert}
+            onChange={(on) => setAt(form.id, 'emailAlert', on)}
+          />
+        )}
         {line('mailLink', 'A link stops working')}
         {line('mailBackup', 'A backup fails')}
       </div>
-      <p className="small">No emails are sent yet. Your choice is kept until they start.</p>
+      <p className="small">The other two start later. Your choice is kept until then.</p>
     </Panel>
   );
 }
@@ -602,7 +610,7 @@ function run(what: Danger) {
     messages: [],
     trash: [
       ...messages.map((m) => ({
-        id: `m-${m.id}`,
+        id: m.id,
         when,
         name: m.name,
         what: 'Message',

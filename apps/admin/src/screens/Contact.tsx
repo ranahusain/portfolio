@@ -11,11 +11,11 @@ import {
   usePhone,
   useToast,
 } from '@portfolio/admin-ui';
-import { Send } from 'lucide-react';
+import { CircleAlert, Send } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { linkText } from '../store/names.ts';
-import { change, getState, newId, single, today, useStore } from '../store/store.ts';
+import { sendTest, single, useStore } from '../store/store.ts';
 import type { Item } from '../store/types.ts';
 import { Editor, ItemStatus } from '../ui/Editor.tsx';
 import { type Bound, bind, ChipList, LinkField, SmallList } from '../ui/fields.tsx';
@@ -26,35 +26,27 @@ import { useTab } from '../ui/useTab.ts';
 type Detail = Item<'contact'>['data']['details'][number];
 type FormField = Item<'form'>['data']['fields'][number];
 
-/** Puts a test message in the inbox, the same way a visitor's message will arrive. */
+/** Sends a test the same way as a visitor's message, with the email alert. */
 export function useTestMessage() {
   const toast = useToast();
   const go = useNavigate();
-  return () => {
-    const id = newId();
-    change({
-      messages: [
-        {
-          id,
-          name: 'Test message',
-          email: 'you@example.com',
-          text: ['This is a test, sent from your own admin.'],
-          when: today(),
-          label: 'Other',
-          unread: true,
-          saved: false,
-          replied: false,
-          place: 'inbox',
-          note: '',
-        },
-        ...getState().messages,
-      ],
-    });
-    toast({
-      text: 'A test message is in your inbox here. No email is sent yet.',
-      action: 'Open it',
-      onAction: () => go(`/messages/${id}`),
-    });
+  return async () => {
+    try {
+      const { id, sent } = await sendTest();
+      toast({
+        text: sent
+          ? 'Test message received, and the email alert is on its way.'
+          : 'The email alert didn’t go out. The message is safe in your inbox.',
+        ...(!sent && { icon: CircleAlert }),
+        action: 'Open it',
+        onAction: () => go(`/messages/${id}`),
+      });
+    } catch {
+      toast({
+        text: 'The test didn’t work. Check your connection and try again.',
+        icon: CircleAlert,
+      });
+    }
   };
 }
 
@@ -196,7 +188,7 @@ function FormTab({ b, form }: { b: Bound; form: Item<'form'> }) {
   );
 }
 
-function Delivery({ b, form }: { b: Bound; form: Item<'form'> }) {
+function Delivery({ b }: { b: Bound }) {
   return (
     <>
       <Panel title="Where messages go">
@@ -205,13 +197,11 @@ function Delivery({ b, form }: { b: Bound; form: Item<'form'> }) {
       </Panel>
       <Panel title="Automatic reply">
         <Toggle
-          {...b.flag(
-            'autoReply.on',
-            'Send a short reply to visitors',
-            form.data.autoReply.on
-              ? 'Everyone who writes gets this text by email.'
-              : 'Off. Turn it on if you’re away for a while.',
-          )}
+          label="Send a short reply to visitors"
+          hint="This needs your own web address. Without one, emails can only go to you."
+          on={false}
+          disabled
+          onChange={() => {}}
         />
         <TextField {...b.text('autoReply.text', 'Reply text')} long height={92} />
       </Panel>
@@ -265,7 +255,7 @@ export function ContactScreen() {
   );
   let body: ReactNode;
   if (tab === 'form') body = <FormTab b={f} form={form} />;
-  else if (tab === 'delivery') body = <Delivery b={f} form={form} />;
+  else if (tab === 'delivery') body = <Delivery b={f} />;
   else {
     body = (
       <>

@@ -17,6 +17,8 @@ export type Message = {
   name: string;
   email: string;
   text: string[];
+  /** The other questions of the form, with their answers. */
+  about: [string, string][];
   when: string;
   label: string;
   unread: boolean;
@@ -26,6 +28,8 @@ export type Message = {
   repliedOn?: string;
   place: 'inbox' | 'archive' | 'spam';
   note: string;
+  /** Why the email alert didn't arrive, if it didn't. */
+  alert: string | null;
 };
 export type Trashed = {
   id: string;

@@ -29,11 +29,14 @@ export function wrongIn(rows: Row[]): string[] {
   });
 }
 
-export function makePages(content: Published, options: { address: string; tags: string }): Made {
+export function makePages(
+  content: Published,
+  options: { address: string; tags: string; check?: string },
+): Made {
   const site = buildSite(content.rows, content.media, {
     photos: '/photos/',
     resume: content.resume,
-    form: false,
+    check: options.check ?? '',
   });
   if (site.status === 'private') throw new Error('The password page is not ready yet.');
   const { pages, listed } = renderSite(site, options);

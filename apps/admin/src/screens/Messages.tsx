@@ -43,7 +43,7 @@ import {
 import { type TouchEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { agoText, count, timeText } from '../store/names.ts';
-import { change, getState, newId, tidy, today, useStore } from '../store/store.ts';
+import { alertAgain, change, getState, setCleanUp, today, useStore } from '../store/store.ts';
 import type { Message } from '../store/types.ts';
 import { Screen } from '../ui/Layout.tsx';
 import { useTab } from '../ui/useTab.ts';
@@ -86,7 +86,7 @@ function useMessage(message: Message | undefined, onGone: () => void) {
     replied: () => set(id, { replied: !message.replied, repliedOn: today() }),
     remove: () => {
       const { messages, trash } = getState();
-      const gone = { id: newId(), when: today(), name, what: 'Message', message };
+      const gone = { id, when: today(), name, what: 'Message', message };
       change({ messages: messages.filter((m) => m.id !== id), trash: [gone, ...trash] });
       onGone();
       toast({
@@ -237,13 +237,20 @@ function Body({ message: m }: { message: Message }) {
           {new Date(m.repliedOn).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}.
         </span>
       )}
-      <div className="flex max-w-[620px] flex-col gap-3 text-base leading-[26px]">
-        {m.text.map((p) => (
-          <p key={p} className="text-ink">
-            {p}
-          </p>
-        ))}
-      </div>
+      {m.about.length > 0 && (
+        <dl className="flex max-w-[620px] flex-col gap-1">
+          {m.about.map(([question, answer]) => (
+            <div key={question}>
+              <dt className="small">{question}</dt>
+              <dd className="text-ink break-words whitespace-pre-wrap">{answer}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {/* React writes it as text, so code in a message does nothing. */}
+      <p className="text-ink max-w-[620px] text-base leading-[26px] break-words whitespace-pre-wrap">
+        {m.text.join('\n\n')}
+      </p>
       <div className={phone ? '' : 'w-[240px]'}>
         <SelectField
           label="Label"
@@ -265,31 +272,32 @@ function Body({ message: m }: { message: Message }) {
 }
 const reply = (m: Message) => {
   const subject = encodeURIComponent('Your message on my website');
-  window.location.href = `mailto:${m.email}?subject=${subject}&body=${encodeURIComponent(`Hello ${m.name},\n\n`)}`;
+  window.location.href = `mailto:${encodeURIComponent(m.email).replace('%40', '@')}?subject=${subject}&body=${encodeURIComponent(`Hello ${m.name},\n\n`)}`;
 };
 
 /* Clean up and download --------------------------------------------------- */
 
 function CleanUp({ onClose }: { onClose: () => void }) {
-  const { prefs } = useStore();
+  const { cleanUp } = useStore();
   const toast = useToast();
-  const [on, setOn] = useState(Boolean(Number(prefs.cleanUp ?? 0)));
-  const [months, setMonths] = useState(String(Number(prefs.cleanUp ?? 0) || 12));
+  const [on, setOn] = useState(Boolean(cleanUp));
+  const [months, setMonths] = useState(String(cleanUp ?? 12));
   return (
     <Ask
       title="Clean up old messages"
       text="Old messages move to the trash first, and stay there for 30 days."
       yes="Save"
       onNo={onClose}
-      onYes={() => {
-        const before = getState().messages.length;
-        change({ prefs: { ...prefs, cleanUp: on ? months : '0' } });
-        tidy();
-        const moved = before - getState().messages.length;
+      onYes={async () => {
         onClose();
-        toast({
-          text: moved ? `Saved. ${count(moved, 'old message')} moved to trash.` : 'Saved',
-        });
+        try {
+          const moved = await setCleanUp(on ? Number(months) : null);
+          toast({
+            text: moved ? `Saved. ${count(moved, 'old message')} moved to trash.` : 'Saved',
+          });
+        } catch {
+          toast({ text: 'It wasn’t saved. Try again.' });
+        }
       }}
     >
       <Toggle label="Delete old messages" on={on} onChange={setOn} />
@@ -315,12 +323,22 @@ function CleanUp({ onClose }: { onClose: () => void }) {
 const cell = (text: string) =>
   `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
 export function tableOf(messages: Message[], notes: boolean): string {
-  const head = ['When', 'Name', 'Email', 'Label', 'Message', 'Replied', ...(notes ? ['Note'] : [])];
+  const head = [
+    'When',
+    'Name',
+    'Email',
+    'Label',
+    'Other answers',
+    'Message',
+    'Replied',
+    ...(notes ? ['Note'] : []),
+  ];
   const lines = messages.map((m) => [
     timeText(m.when),
     m.name,
     m.email,
     m.label,
+    m.about.map(([question, answer]) => `${question}: ${answer}`).join('\n'),
     m.text.join('\n'),
     m.replied ? 'Yes' : 'No',
     ...(notes ? [m.note] : []),
@@ -372,12 +390,16 @@ export function Messages() {
   const [text, setText] = useState('');
   const [doing, setDoing] = useState<'clean' | 'download' | 'filter' | null>(null);
   const sorted = [...messages].sort((a, b) => b.when.localeCompare(a.when));
+  const alertless = sorted.find((m) => m.alert && m.place !== 'spam');
   const words = text.trim().toLowerCase();
   const shown = sorted.filter(
     (m) =>
       fits[show](m) &&
       (label === 'any' || m.label === label) &&
-      [m.name, m.email, m.note, ...m.text].join(' ').toLowerCase().includes(words),
+      [m.name, m.email, m.note, ...m.text, ...m.about.flat()]
+        .join(' ')
+        .toLowerCase()
+        .includes(words),
   );
   const open =
     messages.find((m) => m.id === id) ?? (phone || show === 'spam' ? undefined : shown[0]);
@@ -464,16 +486,23 @@ export function Messages() {
   ];
   const list = (
     <>
-      {params.get('state') === 'alert-failed' && (
+      {(alertless || params.get('state') === 'alert-failed') && (
         <Notice
           is="warning"
           action="Send the alert again"
-          onAction={() => {
+          onAction={async () => {
             setParams({}, { replace: true });
-            toast({ text: 'Emails start when the website is live. Nothing was sent.' });
+            const done = await alertAgain().catch(() => false);
+            toast({
+              text: done
+                ? 'The alert is on its way to your email.'
+                : 'The alert didn’t go out. Your messages are safe here.',
+            });
           }}
         >
-          A new message arrived, but the email alert didn’t reach you. The message is safe here.
+          {alertless?.alert === 'not_set_up'
+            ? 'Email alerts are not set up yet. Your messages are safe here.'
+            : 'A new message arrived, but the email alert didn’t reach you. The message is safe here.'}
         </Notice>
       )}
       <div className="flex items-start gap-2">
@@ -525,7 +554,6 @@ export function Messages() {
         </div>
       )}
       {!shown.length && <p>No message fits. Try another filter or word.</p>}
-      <span className="small">Example messages, until the contact form is connected.</span>
     </>
   );
   const none = (
@@ -565,7 +593,7 @@ export function Messages() {
   return (
     <Screen
       title="Messages"
-      intro="Example messages, to show how the contact form will arrive."
+      intro="What people write through your contact form."
       flush={messages.length > 0}
       right={
         <>
