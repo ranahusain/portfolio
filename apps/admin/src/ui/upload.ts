@@ -138,7 +138,11 @@ export type Step = { state: 'shrinking' | 'sending'; part: number };
 export async function uploadPicture(
   file: Blob,
   name: string,
-  { description = '', onStep }: { description?: string; onStep?: (step: Step) => void } = {},
+  {
+    id: old,
+    description = '',
+    onStep,
+  }: { id?: string; description?: string; onStep?: (step: Step) => void } = {},
 ): Promise<Media> {
   const finish = async (id: string) => {
     onStep?.({ state: 'sending', part: 1 });
@@ -170,6 +174,7 @@ export async function uploadPicture(
   try {
     onStep?.({ state: 'sending', part: 0 });
     const { id, links } = await askAgain<{ id: string; links: string[] }>('/upload', {
+      ...(old && { id: old }),
       name,
       description,
       type,

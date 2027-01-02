@@ -1153,3 +1153,62 @@ describe('choices and devices', () => {
     expect(mails.map((m) => m.text)).toEqual([expect.stringContaining('iPhone, Safari')]);
   });
 });
+
+describe('the private site', () => {
+  const open = (password: string, more = {}) =>
+    request(app)
+      .post('/api/open')
+      .set({ Origin: site, ...more })
+      .send({ password });
+
+  it('opens with the password only, and a new one asks everybody again', async () => {
+    const more = { Cookie: await cookie() };
+    await open('').expect(401);
+    await open('anything').expect(401);
+    await from('/site-password', { password: 'short' }, more).expect(400);
+    await request(app)
+      .post('/api/admin/site-password')
+      .set('Origin', site)
+      .send({ password: 'seeds and soil' })
+      .expect(401);
+    await from('/site-password', { password: 'seeds and soil' }, more).expect(200);
+    const [row] = await tools.db('select * from admin_account');
+    expect(JSON.stringify(row)).not.toContain('seeds and soil');
+    await open('Seeds and soil').expect(401);
+    const { headers } = await open(' seeds and soil ').expect(200);
+    const said = String(headers['set-cookie']);
+    expect(said).toMatch(/^__Host-site=[\w-]{43}; .*HttpOnly; Secure; SameSite=Lax/);
+    const hash = (key: string) => createHash('sha256').update(key).digest('hex');
+    expect(kv.get('lock')).toBe(hash(said.slice(12, 55)));
+    await from('/site-password', { password: 'another one' }, more).expect(200);
+    expect(kv.get('lock')).not.toBe(hash(said.slice(12, 55)));
+    await open('seeds and soil').expect(401);
+  });
+
+  it('refuses the sixth try, and other websites', async () => {
+    const more = { Cookie: await cookie() };
+    await from('/site-password', { password: 'seeds and soil' }, more).expect(200);
+    await open('seeds and soil', { Origin: 'https://evil.example' }).expect(403);
+    for (let i = 0; i < 5; i++) await open('wrong').expect(401);
+    await open('seeds and soil').expect(429);
+  });
+});
+
+it('a picture from a backup keeps its id, and never replaces another', async () => {
+  const more = { Cookie: await cookie() };
+  const id = '00000000-0000-4000-8000-00000000f001';
+  const picture = {
+    id,
+    name: 'a.webp',
+    type: 'webp',
+    width: 100,
+    height: 100,
+    sizes: [{ width: 100, bytes: 5 }],
+  };
+  const first = await from('/upload', picture, more).expect(200);
+  expect(first.body.id).toBe(id);
+  await from('/upload', picture, more).expect(200);
+  await tools.db("update media set state = 'ready'");
+  await from('/upload', picture, more).expect(409);
+  await from('/upload', { ...picture, id: 'x' }, more).expect(400);
+});

@@ -52,6 +52,7 @@ import {
 import type { Backup, Item, Trashed } from '../store/types.ts';
 import { UploadButton, useSure } from '../ui/fields.tsx';
 import { Screen } from '../ui/Layout.tsx';
+import { putFiles } from '../ui/putFiles.ts';
 import { useTab } from '../ui/useTab.ts';
 import { save, sizeText } from './Media.tsx';
 
@@ -278,6 +279,7 @@ function RestoreDialog({ from, onClose }: { from: Ready; onClose: () => void }) 
   const toast = useToast();
   const go = useNavigate();
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState('');
   const title = `Restore the backup from ${from.name}?`;
   const lost = lostPictures(from.items, from.media);
   return (
@@ -306,6 +308,11 @@ function RestoreDialog({ from, onClose }: { from: Ready; onClose: () => void }) 
           {`${count(lost, 'picture was', 'pictures were')} deleted forever after this backup, and won’t come back.`}
         </Notice>
       )}
+      {step && (
+        <div className="small" role="status">
+          {step}. Keep this page open.
+        </div>
+      )}
       <div className="flex justify-end gap-3">
         <Button look="quiet" onClick={onClose}>
           Cancel
@@ -315,6 +322,19 @@ function RestoreDialog({ from, onClose }: { from: Ready; onClose: () => void }) 
           busy={busy}
           onClick={async () => {
             setBusy(true);
+            try {
+              await putFiles(from, (done, all) =>
+                setStep(`Putting back file ${done + 1} of ${all}`),
+              );
+            } catch (error) {
+              setBusy(false);
+              setStep('');
+              toast({
+                text: `Not all files came back, so your draft was not changed. ${(error as Error).message}`,
+              });
+              return;
+            }
+            setStep('');
             try {
               await putBack(from);
             } catch {

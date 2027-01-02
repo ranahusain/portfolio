@@ -13,12 +13,14 @@ export const parts = (version: string, check: string) => `json_build_object(
      select id, description, width, height, focus_x, focus_y, path, sizes from media
      where state = 'ready' and mime like 'image/%' and ${version}.snapshot::text like '%' || id || '%') m),
   'resume', ${mainAddress},
+  'lock', (select json_build_object('ready', site_hash is not null,
+     'resume', prefs -> 'resumeOpen' is distinct from 'false'::jsonb) from admin_account),
   'redirects', (select coalesce(json_object_agg(from_path, to_path), '{}') from redirects))`;
 export const cardName = /^[0-9a-f]{16}$/;
 export const build = (at: string | Date) => new Date(at).getTime().toString(36);
 
 /** What the browser says about the pages it made. */
-export type About = Pick<Online, 'closed' | 'searchable' | 'paths' | 'listed'> & {
+export type About = Pick<Online, 'closed' | 'locked' | 'searchable' | 'paths' | 'listed'> & {
   cards?: string[];
 };
 export function goodPages({ paths, listed, cards = [] }: About) {
@@ -43,6 +45,7 @@ export async function switchOn(tools: Tools, id: string, about: About): Promise<
   const online: Online = {
     build: build(row.created_at),
     closed: Boolean(about.closed),
+    locked: Boolean(about.locked),
     searchable: Boolean(about.searchable),
     paths: about.paths,
     listed: about.listed,
@@ -91,7 +94,8 @@ export function publishing(router: Router, tools: Tools) {
   router.put('/publish/:id/page', raw({ type: () => true, limit: '5mb' }), async (req, res) => {
     sameCode(req.query.code);
     const path = String(req.query.path ?? '');
-    if (path !== '404' && !/^\/[a-z0-9/-]*$/.test(path)) throw new Refused(400, 'bad_path');
+    if (path !== '404' && path !== 'lock' && !/^\/[a-z0-9/-]*$/.test(path))
+      throw new Refused(400, 'bad_path');
     const [version] = await db(
       "select created_at from versions where id = $1 and state in ('building', 'waiting')",
       [req.params.id],

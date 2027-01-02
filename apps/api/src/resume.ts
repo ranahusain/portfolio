@@ -1,4 +1,5 @@
 import type { Tools } from './admin/tools';
+import { keyIn } from './pages';
 import type { Bucket } from './storage';
 
 /** The first resume was put online by a command, in the public bucket. Uploads are private. */
@@ -21,14 +22,23 @@ export async function resumeFor(
   const { pathname, search } = new URL(request.url);
   const code = /^\/r\/([\w-]{20,60})$/.exec(pathname)?.[1];
   if (!storage || !(code || /^\/resume\/[\w./-]+\.pdf$/.test(pathname))) return null;
+  // While the site is private, you can close the resume too. The password opens it.
+  const free = `not exists (select from items i, admin_account a where i.kind = 'settings'
+    and i.published -> 'data' ->> 'status' = 'private' and a.prefs -> 'resumeOpen' = 'false'::jsonb
+    and a.site_key is distinct from $1)`;
+  const key = keyIn(request.headers.get('Cookie'));
   const [row] = code
     ? await db(
         `select r.id, r.path, r.file_name, l.id as link from resume_links l
          join resumes r on r.id = l.resume_id
-         where l.code = $1 and l.off_at is null and r.deleted_at is null`,
-        [code],
+         where l.code = $2 and l.off_at is null and r.deleted_at is null and ${free}`,
+        [key, code],
       )
-    : await db('select id, path, file_name from resumes where is_main and deleted_at is null');
+    : await db(
+        `select id, path, file_name from resumes
+         where is_main and deleted_at is null and ${free}`,
+        [key],
+      );
   const file = row && (await storage.read(bucketOf(row.path), row.path));
   if (!file) return null;
 

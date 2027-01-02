@@ -59,9 +59,11 @@ export function files(router: Router, { db, storage, later }: Tools) {
   }
 
   router.post('/upload', async (req, res) => {
-    const { name, description = '', width, height, type, sizes, original } = req.body ?? {};
+    const { id = null, name, description = '', width, height, type } = req.body ?? {};
+    const { sizes, original } = req.body ?? {};
     const list = (Array.isArray(sizes) ? sizes : []) as Size[];
     const good =
+      (id === null || /^[0-9a-f-]{36}$/.test(id)) &&
       typeof name === 'string' &&
       name.trim() &&
       name.length <= 200 &&
@@ -86,10 +88,15 @@ export function files(router: Router, { db, storage, later }: Tools) {
     }));
     const last = ready.at(-1);
     const [row] = await db(
-      `insert into media (name, description, mime, bytes, width, height, path, sizes, original_path)
-       select $1, $2, $3, $4, $5, $6, $7, $8, $9
+      `insert into media (name, description, mime, bytes, width, height, path, sizes, original_path, id)
+       select $1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce($11::uuid, gen_random_uuid())
        where (select coalesce(sum(m.bytes + (select coalesce(sum((z ->> 'bytes')::bigint), 0)
          from jsonb_array_elements(m.sizes) z)), 0) from media m) < $10
+       -- A backup brings its pictures back with the same id. An earlier try may have stopped.
+       on conflict (id) do update set mime = excluded.mime, bytes = excluded.bytes,
+         width = excluded.width, height = excluded.height, path = excluded.path,
+         sizes = excluded.sizes, original_path = excluded.original_path
+         where media.state = 'uploading'
        returning id, mime, bytes, sizes, original_path`,
       [
         name.trim(),
@@ -102,6 +109,7 @@ export function files(router: Router, { db, storage, later }: Tools) {
         JSON.stringify(ready),
         original ? `up/${mark}.${original.type}` : null,
         room,
+        id,
       ],
     );
     if (!row) throw new Refused(409, 'full');

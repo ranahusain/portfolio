@@ -5,6 +5,8 @@ export type Online = {
   build: string;
   /** Closed means every address shows the same page, such as "Back soon". */
   closed: boolean;
+  /** Private: only a browser that has the key of the password gets the pages. */
+  locked?: boolean;
   searchable: boolean;
   paths: string[];
   listed: string[];
@@ -56,6 +58,23 @@ const text = (body: string, type: string, headers: Record<string, string>, statu
     headers: { ...headers, 'Content-Type': `${type}; charset=utf-8`, 'Cache-Control': 'no-cache' },
   });
 
+/** The cookie that a browser gets for the right password. */
+export const siteCookie = '__Host-site';
+export const keyIn = (cookies: string | null | undefined) =>
+  cookies
+    ?.split('; ')
+    .find((c) => c.startsWith(`${siteCookie}=`))
+    ?.slice(siteCookie.length + 1) ?? '';
+
+/** KV only holds a hash of the key. A new password changes it, and then every browser asks again. */
+async function hasKey(request: Request, store: Store) {
+  const key = keyIn(request.headers.get('Cookie'));
+  if (!key) return false;
+  const lock = await store.get('lock', { type: 'text', cacheTtl: 60 });
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+  return lock === [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /** The answer for a public address, or null when nothing is published for this code. */
 export async function publicPage(request: Request, settings: Settings): Promise<Response | null> {
   const { store, code, address, live } = settings;
@@ -87,6 +106,19 @@ export async function publicPage(request: Request, settings: Settings): Promise<
       status: 301,
       headers: { ...headers, Location: to, 'Cache-Control': 'public, max-age=3600' },
     });
+  if (online.locked && !(await hasKey(request, store))) {
+    if (/\.[a-z0-9]+$/i.test(pathname) && pathname !== '/index.html') {
+      return text('Page not found', 'text/plain', headers, 404);
+    }
+    const html = await store.get(`page/${code}/${online.build}/lock`, {
+      type: 'text',
+      cacheTtl: 86400,
+    });
+    if (html === null) return soon(live);
+    const page = text(html, 'text/html', { ...headers, 'X-Robots-Tag': 'noindex' });
+    page.headers.set('Cache-Control', 'no-store');
+    return page;
+  }
   const path = pathname === '/index.html' ? '/' : pathname.replace(/(?<=.)\/+$/, '');
   const exists = !online.closed && online.paths.includes(path);
   if (!online.closed && !exists) {
@@ -110,6 +142,10 @@ export async function publicPage(request: Request, settings: Settings): Promise<
   const status = online.closed ? 503 : exists ? 200 : 404;
   const page = text(html, 'text/html', headers, status);
   if (exists) page.headers.set('ETag', tag);
+  if (online.locked) {
+    page.headers.set('Cache-Control', 'private, no-cache');
+    page.headers.set('X-Robots-Tag', 'noindex');
+  }
   if (online.closed) page.headers.set('Retry-After', '3600');
   return page;
 }

@@ -42,6 +42,8 @@ import {
   getState,
   itemsOf,
   makeBackup,
+  openResumes,
+  refresh,
   remove,
   setAt,
   signOut,
@@ -180,8 +182,26 @@ function StatusPanel({ b, start }: { b: Bound; start: string | null }) {
   const [open, setOpen] = useState(start === 'back-soon-page');
   const [locked, setLocked] = useState(start?.startsWith('private-page') ?? false);
   const [password, setPassword] = useState('');
-  const { prefs } = useStore();
+  const [busy, setBusy] = useState(false);
+  const { prefs, sitePassword } = useStore();
+  const toast = useToast();
   const now = b.get<Status>('status');
+  const savePassword = async () => {
+    setBusy(true);
+    try {
+      await ask('/site-password', { password });
+      await refresh();
+      setPassword('');
+      toast({
+        text: sitePassword
+          ? 'New password saved. Everyone has to type it again.'
+          : 'Password saved. Publish to make the site private.',
+      });
+    } catch {
+      toast({ text: notReached });
+    }
+    setBusy(false);
+  };
   return (
     <Panel title="Site status">
       <div className="flex flex-col gap-2">
@@ -219,19 +239,42 @@ function StatusPanel({ b, start }: { b: Bound; start: string | null }) {
       </div>
       {now === 'private' && (
         <>
-          <TextField
-            label="Password for visitors"
-            type="password"
-            autoComplete="off"
-            value={password}
-            placeholder="Choose a password"
-            hint="Share it only with people who should see the site. This starts to work in a later step."
-            onChange={setPassword}
-          />
+          {!sitePassword && (
+            <Notice is="warning">
+              Choose a password first. Without one, the private site can’t be published.
+            </Notice>
+          )}
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (password.trim().length >= 8 && !busy) savePassword();
+            }}
+          >
+            <TextField
+              label="Password for visitors"
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              placeholder={sitePassword ? 'Type a new one to change it' : 'Choose a password'}
+              hint="At least 8 letters or numbers. Share it only with people who should see the site, and don’t use the password of this admin."
+              onChange={setPassword}
+            />
+            {password && (
+              <Button
+                type="submit"
+                className="self-start"
+                busy={busy}
+                disabled={password.trim().length < 8 || busy}
+              >
+                Save this password
+              </Button>
+            )}
+          </form>
           <Tick
             label="Keep my resume link working"
             on={prefs.resumeOpen !== false}
-            onChange={(on) => setPref('resumeOpen', on)}
+            onChange={openResumes}
           />
         </>
       )}
@@ -308,6 +351,9 @@ function SignInPanel({ start, account, failed, read }: AccountProps & { start: s
   const portrait = media.find((m) => m.id === single(draft, 'hero')?.data.photo?.media);
   const username = typed ?? account?.username ?? '';
   const others = account?.devices.filter((d) => !d.here) ?? [];
+  // The last sign-in that isn't this device. The email about it leads here.
+  const other = others[0];
+  const entry = account?.activity.find((a) => a.what === 'signed-in' && a.device === other?.device);
   const close = () => {
     setDoing(null);
     setNow('');
@@ -469,13 +515,22 @@ function SignInPanel({ start, account, failed, read }: AccountProps & { start: s
           />
         </Ask>
       )}
-      {doing === 'device' && (
+      {doing === 'device' && account && (
         <Ask
           title="Was this you?"
-          text="Someone signed in with your password on a Mac computer, today at 9:12 am. Example place: Lahore. If it wasn’t you, we sign it out and ask you for a new password."
-          no="No, sign it out"
+          text={
+            other
+              ? `Someone signed in with your password on this device: ${other.device}, ${timeText(entry?.at ?? other.used)}. If it wasn’t you, we sign it out and ask you for a new password.`
+              : 'No other device is signed in now. If a sign-in wasn’t yours, choose a new password.'
+          }
+          no={other ? 'No, sign it out' : 'Choose a new password'}
           yes="Yes, it was me"
-          onNo={close}
+          onNo={async () => {
+            if (other) {
+              await send('/sign-out-others', { id: other.id }, 'That device is signed out');
+            }
+            setDoing('password');
+          }}
           onYes={close}
         />
       )}

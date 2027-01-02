@@ -37,6 +37,8 @@ export type Content = {
   plans: { fine: boolean; list: { id: string; at: string; made: string }[] };
   links: { address: string; found: string; at: string }[];
   prefs: State['prefs'] | null;
+  /** There is a password for visitors, for while the site is private. */
+  sitePassword: boolean | null;
 };
 
 const iso = (time: string) => new Date(time).toISOString();

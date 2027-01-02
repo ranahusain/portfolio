@@ -111,7 +111,7 @@ export function later(router: Router, tools: Tools) {
   router.post('/schedules/:id/ready', async (req, res) => {
     sameCode(req.body?.code);
     goodPages(req.body);
-    const { closed, searchable, paths, listed, cards = [] } = req.body as About;
+    const { closed, locked, searchable, paths, listed, cards = [] } = req.body as About;
     const [row] = await db(
       `select v.created_at, ${parts('v', tools.check)}::text as content
        from versions v where id = $1 and state = 'waiting'`,
@@ -123,7 +123,7 @@ export function later(router: Router, tools: Tools) {
     await pages.put(`later/${made}/${req.params.id}`, withCards(row.content, cards));
     await pages.put(
       `ready/${tools.code}/${req.params.id}`,
-      JSON.stringify({ closed, searchable, paths, listed, cards }),
+      JSON.stringify({ closed, locked, searchable, paths, listed, cards }),
     );
     await db('update versions set ready = true where id = $1', [req.params.id]);
     await writeNext(tools);

@@ -15,6 +15,8 @@ export type Ready = {
   listed: string[];
 };
 export const NOT_FOUND = '404';
+/** The page that asks for the password, while the site is private. */
+export const LOCK = 'lock';
 
 type Options = {
   /** Where the site is, such as "https://example.com". */
@@ -23,6 +25,8 @@ type Options = {
   tags: string;
   /** The link pictures that were drawn. The others show the one of the homepage. */
   cards?: string[];
+  /** Off leaves the resume buttons out of the password page. */
+  lockResume?: boolean;
 };
 
 const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
@@ -54,6 +58,9 @@ const closed = (site: Site): Site => ({
   projects: [],
   stories: [],
   albums: [],
+  announcement: null,
+  profiles: [],
+  footer: { left: '', right: '', year: false, links: [] },
 });
 
 /** Tells search engines who this is about. */
@@ -100,13 +107,18 @@ function lettersIcon(site: Site) {
 }
 
 /** Turns the content into ready pages. They can be read before, and without, any browser code. */
-export function renderSite(site: Site, { address, tags, cards = [] }: Options): Ready {
+export function renderSite(site: Site, options: Options): Ready {
+  const { address, tags, cards = [] } = options;
   const open = site.status === 'online';
   const home = site.pages.find((p) => p.path === '/');
   const listed: string[] = [];
 
   const draw = (path: string) => {
-    const shown = open ? only(site, path) : closed(site);
+    const shown = open
+      ? only(site, path)
+      : path === LOCK && options.lockResume === false
+        ? { ...closed(site), resume: null }
+        : closed(site);
     const missing = path === NOT_FOUND;
     const { title, description } = open ? find(shown, path) : { title: site.name, description: '' };
     const source = [...site.pages, ...site.stories].find((p) => p.path === path);
@@ -175,6 +187,11 @@ ${head.filter(Boolean).join('\n')}
 `;
   };
 
+  if (site.status === 'private') {
+    // Who knows the password gets the whole site. Search engines never do.
+    const { pages } = renderSite({ ...site, status: 'online', searchable: false }, options);
+    return { pages: { ...pages, [LOCK]: draw(LOCK) }, listed: [] };
+  }
   const paths = open
     ? [...site.pages.map((p) => p.path), ...site.stories, ...site.albums]
         .map((p) => (typeof p === 'string' ? p : p.path))

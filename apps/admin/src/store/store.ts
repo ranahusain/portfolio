@@ -57,6 +57,7 @@ type Extra = {
   planFailed: string;
   /** What the night found behind the links to other websites. */
   links: ServerContent['links'];
+  sitePassword: boolean;
   /** How often visitors downloaded the main resume this month. */
   resumeMonth: number;
   /** After how many months old messages go to the trash. */
@@ -93,6 +94,7 @@ let extra: Extra = {
   planning: false,
   planFailed: '',
   links: [],
+  sitePassword: false,
   resumeMonth: 0,
   cleanUp: null,
   canUndo: false,
@@ -337,7 +339,7 @@ export function choose(id: string, which: 'mine' | 'theirs') {
 }
 
 /** Takes what the server has now. Edits that wait here stay as they are. */
-async function refresh() {
+export async function refresh() {
   try {
     await busy;
     const content = await ask<ServerContent>('/content');
@@ -490,6 +492,16 @@ export async function changeResumes(path: string, body: object): Promise<boolean
   return (await goOnline(1, () => ask('/publish-again', { code: __CODE__, note }))) > 0;
 }
 
+/** The resume, for people without the password while the site is private. */
+export async function openResumes(on: boolean) {
+  change({ prefs: { ...state.prefs, resumeOpen: on } });
+  if (single(state.live, 'settings')?.data.status !== 'private') return;
+  await saveNow();
+  // The password page shows it, or not.
+  const note = on ? 'The resume is open' : 'The resume needs the password';
+  await goOnline(1, () => ask('/publish-again', { code: __CODE__, note }));
+}
+
 /* Starting ---------------------------------------------------------------- */
 
 export const today = () => new Date().toISOString();
@@ -628,6 +640,7 @@ function take(content: ServerContent, edits: Waiting[]) {
     ...extra,
     link: content.link,
     links: content.links,
+    sitePassword: Boolean(content.sitePassword),
     planned: Object.fromEntries(
       content.plans.list.map((p) => [p.id, new Date(p.made).toISOString()]),
     ),
@@ -714,7 +727,14 @@ function dailyBackup() {
   if (extra.loading === 'ready' && state.draft.length) makeBackup('daily').catch(() => {});
 }
 
-export type Inside = { made: string; items: Item[]; notes: State['notes']; media?: Media[] };
+export type Inside = {
+  made: string;
+  items: Item[];
+  notes: State['notes'];
+  moved?: State['moved'];
+  media?: Media[];
+  resumes?: { name: string; fileName: string; main: boolean; file: File }[];
+};
 /** Reads one backup from the server: the draft as it was then. */
 export async function openBackup(id: string): Promise<Inside> {
   const { made, items } = await ask<{ made: string; items: ServerItem[] }>(`/backups/${id}`);
@@ -734,7 +754,7 @@ export const lostPictures = (items: Item[], more: Media[] = []) => {
  * Puts a backup in the draft. Visitors see it after publishing. Today's draft is backed up first,
  * and what the backup doesn't have goes to the trash, not away.
  */
-export async function putBack({ items, notes, media = [] }: Inside) {
+export async function putBack({ items, notes, moved = [] }: Inside) {
   await makeBackup('before-restore');
   const when = today();
   const rows = rowsOf(state);
@@ -742,7 +762,7 @@ export async function putBack({ items, notes, media = [] }: Inside) {
   const allNotes = { ...notes, ...state.notes };
   for (const i of items) rows.set(i.id, { ...i, note: allNotes[i.id] ?? '', deleted: null });
   const parts = partsOf(rows.values());
-  const here = new Set(state.media.map((m) => m.id));
+  const known = new Set(state.moved.map((m) => m.from));
   const back = takeFiles(items, state.trash);
   change({
     draft: parts.draft,
@@ -750,7 +770,8 @@ export async function putBack({ items, notes, media = [] }: Inside) {
     trash: [...back.trash.filter((t) => !t.items), ...parts.trash].sort((a, b) =>
       b.when.localeCompare(a.when),
     ),
-    media: [...state.media, ...back.media, ...media.filter((m) => !here.has(m.id))],
+    media: [...state.media, ...back.media],
+    moved: [...state.moved, ...moved.filter((m) => !known.has(m.from))],
   });
 }
 /** Takes the files that these items show out of the trash. */

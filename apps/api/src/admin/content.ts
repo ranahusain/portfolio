@@ -26,6 +26,7 @@ const everything = `select json_build_object(
   'links', (select coalesce(json_agg(json_build_object('address', address, 'found', found, 'at', checked_at)),
      '[]') from link_checks where checked_at is not null),
   'prefs', (select prefs from admin_account),
+  'sitePassword', (select site_hash is not null from admin_account),
   'link', (select json_build_object('code', code, 'until', expires_at) from preview_links
      where off_at is null and expires_at > now() order by created_at desc limit 1)
 )::text as body`;

@@ -10,7 +10,7 @@ import {
   schemas,
   unreadable,
 } from '@portfolio/content';
-import { cardsOf, NOT_FOUND, renderSite } from '@portfolio/site-ui/publish';
+import { cardsOf, LOCK, NOT_FOUND, renderSite } from '@portfolio/site-ui/publish';
 
 /** What is online, or about to be. */
 export type Published = {
@@ -20,10 +20,18 @@ export type Published = {
   redirects: Record<string, string>;
   /** The names of the link pictures that are ready. */
   cards?: string[];
+  /** While the site is private: is there a password, and may the password page show the resume? */
+  lock?: { ready: boolean; resume: boolean };
 };
 export type Made = {
   pages: Record<string, string>;
-  online: { closed: boolean; searchable: boolean; paths: string[]; listed: string[] };
+  online: {
+    closed: boolean;
+    locked: boolean;
+    searchable: boolean;
+    paths: string[];
+    listed: string[];
+  };
 };
 
 /** What still has to be fixed. The website stays as it is until this list is empty. */
@@ -56,14 +64,22 @@ export function makePages(
   options: { address: string; tags: string; check?: string },
 ): Made {
   const site = siteOf(content, options.check);
-  if (site.status === 'private') throw new Error('The password page is not ready yet.');
-  const { pages, listed } = renderSite(site, { ...options, cards: content.cards ?? [] });
+  const locked = site.status === 'private';
+  if (locked && !content.lock?.ready) {
+    throw new Error('Choose a password for visitors in Settings first.');
+  }
+  const { pages, listed } = renderSite(site, {
+    ...options,
+    cards: content.cards ?? [],
+    lockResume: content.lock?.resume !== false,
+  });
   return {
     pages,
     online: {
-      closed: site.status !== 'online',
-      searchable: site.searchable,
-      paths: Object.keys(pages).filter((path) => path !== NOT_FOUND),
+      closed: site.status === 'back-soon',
+      locked,
+      searchable: site.searchable && !locked,
+      paths: Object.keys(pages).filter((path) => path !== NOT_FOUND && path !== LOCK),
       listed,
     },
   };

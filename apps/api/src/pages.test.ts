@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, test } from 'vitest';
 import { type Online, publicPage } from './pages';
 
@@ -74,4 +75,39 @@ test('code without its own pages gets nothing', async () => {
   const store = { get: async () => null as never };
   const settings = { store, code: 'c2', address, live: true };
   expect(await publicPage(new Request(address), settings)).toBeNull();
+});
+
+test('a private site shows only the password page, until the browser has the key', async () => {
+  const key = 'the key';
+  const hash = createHash('sha256').update(key).digest('hex');
+  const look = (path: string, cookie = '', lock = hash) => {
+    const saved: Record<string, unknown> = {
+      'online/c1': { ...online, locked: true, searchable: false },
+      'page/c1/b1//': 'home',
+      'page/c1/b1/lock': 'password page',
+      'page/c1/b1/404': 'other',
+      lock,
+    };
+    const store = { get: async (k: string) => (saved[k] ?? null) as never };
+    const headers = { Cookie: cookie, 'If-None-Match': '"c1-b0"' };
+    return publicPage(new Request(address + path, { headers }), {
+      store,
+      code: 'c1',
+      address,
+      live: true,
+    });
+  };
+  for (const path of ['/', '/projects', '/work', '/nothing', '/index.html', '/sitemap.xml/']) {
+    const res = await look(path, 'a=b; __Host-site=wrong');
+    expect(await res?.text(), path).toBe('password page');
+    expect(res?.headers.get('Cache-Control')).toBe('no-store');
+    expect(res?.headers.get('ETag')).toBeNull();
+  }
+  expect((await look('/sitemap.xml'))?.status).toBe(404);
+  const open = await look('/', 'a=b; __Host-site=the key');
+  expect(await open?.text()).toBe('home');
+  expect(open?.headers.get('Cache-Control')).toBe('private, no-cache');
+  expect(open?.headers.get('X-Robots-Tag')).toBe('noindex');
+  // After a new password.
+  expect(await (await look('/', '__Host-site=the key', 'other'))?.text()).toBe('password page');
 });

@@ -11,6 +11,9 @@ type Inside = {
   notes?: State['notes'];
   media: Media[];
   messages: Message[];
+  /** Files that came in later versions of this admin. Older backups don't have them. */
+  moved?: State['moved'];
+  resumes?: { name: string; fileName: string; main: boolean; path: string }[];
 };
 
 const words = (value: unknown): string[] => {
@@ -75,6 +78,7 @@ export async function makeFile(
   // Pictures and PDFs are small already. Making them smaller again only takes time.
   const asIs = (data: Uint8Array): [Uint8Array, { level: 0 }] => [data, { level: 0 }];
   const media: Media[] = [];
+  const resumes: Inside['resumes'] = [];
   if (parts.pictures) {
     const names = new Set<string>();
     const jobs = [
@@ -89,9 +93,11 @@ export async function makeFile(
         let name = r.fileName;
         for (let n = 2; names.has(name); n++) name = r.fileName.replace(/\.pdf$/, `-${n}.pdf`);
         names.add(name);
+        const path = `resumes/${name}`;
+        resumes.push({ name: r.name, fileName: r.fileName, main: r.main, path });
         return async () => {
           const { data } = await read(`/api/admin/resumes/${r.id}/file`, r.name);
-          files[`resumes/${name}`] = asIs(data);
+          files[path] = asIs(data);
         };
       }),
     ];
@@ -111,8 +117,9 @@ export async function makeFile(
     is: mark,
     made: new Date().toISOString(),
     items: parts.text ? state.draft : [],
-    ...(parts.text && { notes: state.notes }),
+    ...(parts.text && { notes: state.notes, moved: state.moved }),
     media,
+    resumes,
     messages: parts.messages ? state.messages : [],
   };
   files['content.json'] = strToU8(JSON.stringify(inside, null, 2));
@@ -145,6 +152,8 @@ export async function readFile(file: File): Promise<{
   media: Media[];
   notes: State['notes'];
   made: string;
+  moved: State['moved'];
+  resumes: { name: string; fileName: string; main: boolean; file: File }[];
 } | null> {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -166,7 +175,14 @@ export async function readFile(file: File): Promise<{
       const type = types[m.path.split('.').at(-1) ?? ''];
       if (data && type) media.push({ ...m, path: await asAddress(data, type) });
     }
-    return { items, media, notes: inside.notes ?? {}, made: inside.made };
+    const resumes = (inside.resumes ?? []).flatMap(({ path, ...r }) => {
+      const data = files[path] as Uint8Array<ArrayBuffer> | undefined;
+      return data
+        ? [{ ...r, file: new File([data], r.fileName, { type: 'application/pdf' }) }]
+        : [];
+    });
+    const { notes = {}, moved = [], made } = inside;
+    return { items, media, notes, made, moved, resumes };
   } catch {
     return null;
   }

@@ -22,7 +22,13 @@ export function App() {
   useEffect(() => {
     fetch(inPreview ? `/api/preview/${inPreview[1]}` : '/api/site')
       .then(async (res) => {
-        if (res.ok) return (await res.json()) as Site;
+        if (res.ok) {
+          const site = (await res.json()) as Site;
+          // The link of a preview is a key already, so it needs no password on top.
+          return inPreview && site.status === 'private'
+            ? { ...site, status: 'online' as const }
+            : site;
+        }
         return inPreview && res.status === 404 ? 'closed' : 'failed';
       })
       .then(setSite, () => setSite('failed'));

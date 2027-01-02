@@ -1,7 +1,7 @@
 import { buildSite, type Site } from '@portfolio/content';
 import { expect, test } from 'vitest';
 import { sample } from '../../content/src/sample.ts';
-import { cardsOf, NOT_FOUND, renderSite, type Wake } from './publish.tsx';
+import { cardsOf, LOCK, NOT_FOUND, renderSite, type Wake } from './publish.tsx';
 
 const { rows, media } = sample();
 const site = (more: Partial<Site> = {}): Site => ({
@@ -60,12 +60,30 @@ test('text can not break out of the page', () => {
 });
 
 test('a closed site publishes nothing of its content', () => {
-  for (const status of ['back-soon', 'private'] as const) {
-    const { pages, listed } = make(site({ status }));
-    expect(Object.keys(pages)).toEqual([NOT_FOUND]);
-    expect(listed).toEqual([]);
-    expect(pages[NOT_FOUND]).not.toContain('Seed Library');
+  const { pages, listed } = make(site({ status: 'back-soon' }));
+  expect(Object.keys(pages)).toEqual([NOT_FOUND]);
+  expect(listed).toEqual([]);
+  expect(pages[NOT_FOUND]).not.toContain('Seed Library');
+});
+
+test('a private site has a page for the password, and nothing for search engines', () => {
+  const s = site({ status: 'private', resume: '/resume/a.pdf' });
+  const { pages, listed } = make(s);
+  expect(Object.keys(pages)).toEqual([...Object.keys(make(site()).pages), LOCK]);
+  expect(listed).toEqual([]);
+  expect(pages['/']).toContain('noindex');
+  const lock = pages[LOCK] ?? '';
+  expect(lock).toContain('This site is private for now');
+  expect(lock).toContain('/resume/a.pdf');
+  for (const secret of [
+    'Seed Library',
+    ...s.pages.map((p) => p.path).filter((p) => p.length > 1),
+  ]) {
+    expect(lock, secret).not.toContain(secret);
   }
+  const shut = renderSite(s, { address: 'https://example.com', tags: '', lockResume: false });
+  expect(shut.pages[LOCK]).not.toContain('/resume/');
+  expect(shut.pages['/']).toContain('/resume/');
 });
 
 test('only the photo at the top loads at once', () => {

@@ -251,6 +251,19 @@ export function openDoors(router: Router, tools: Tools) {
     res.json({ ok: true });
   });
 
+  /** The password that visitors need while the site is private. A new one asks everybody again. */
+  router.post('/site-password', async (req, res) => {
+    const password = text(req.body?.password, 128).trim();
+    if (password.length < 8) throw new Refused(400, 'short');
+    const key = randomBytes(32).toString('base64url');
+    await db(
+      'update admin_account set site_salt = $2, site_hash = slow_hash($1, $2), site_key = $3',
+      [password, randomBytes(16).toString('hex'), key],
+    );
+    await tools.pages.put('lock', hash(key));
+    res.json({ ok: true });
+  });
+
   /** One other device, or all of them. */
   router.post('/sign-out-others', async (req, res) => {
     const gone = await db(

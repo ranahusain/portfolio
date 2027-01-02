@@ -50,11 +50,31 @@ export function BackSoon({ site }: { site: Site }) {
 const titled = new Set<string>(['hero', 'all-projects', 'albums']);
 
 /** What an answer to the password can be. The server gives these. */
-type Trouble = 'wrong' | 'too-many';
+type Trouble = 'wrong' | 'too-many' | 'offline';
 const troubles: Record<Trouble, string> = {
   wrong: 'That password isn’t right. Check for capital letters and try again.',
   'too-many': 'Too many wrong tries. Wait 15 minutes, then try again.',
+  offline: 'That didn’t work. Check your internet and try again.',
 };
+
+/** The password page on the website itself. The server looks at the password. */
+function Door({ site }: { site: Site }) {
+  const [trouble, setTrouble] = useState<Trouble | null>(null);
+  const open = async (password: string) => {
+    setTrouble(null);
+    const status = await fetch('/api/open', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    }).then(
+      (res) => res.status,
+      () => 0,
+    );
+    if (status === 200) location.reload();
+    else setTrouble(status === 401 ? 'wrong' : status === 429 ? 'too-many' : 'offline');
+  };
+  return <PrivatePage site={site} trouble={trouble} onOpen={open} />;
+}
 
 /** Shown to everyone without the password. */
 export function PrivatePage({
@@ -193,7 +213,7 @@ export function Page({ site, path }: { site: Site; path: string }) {
       {site.status === 'back-soon' ? (
         <BackSoon site={site} />
       ) : site.status === 'private' ? (
-        <PrivatePage site={site} />
+        <Door site={site} />
       ) : (
         <Frame site={site}>{content}</Frame>
       )}
