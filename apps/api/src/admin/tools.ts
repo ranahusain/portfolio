@@ -20,6 +20,8 @@ export type Tools = {
   };
   /** Without it nothing can be uploaded. */
   storage?: Storage;
+  /** Opens a public web address and gives the number it answers with, such as 404. */
+  visit: (address: string) => Promise<number>;
   /** Where the website is, such as "https://example.com". */
   address: string;
   /** The mark of the code that is running. */

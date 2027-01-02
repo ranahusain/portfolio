@@ -56,6 +56,14 @@ function makeTools(url: string): Tools {
     ...(env.STORAGE_URL &&
       storageId &&
       storageKey && { storage: neonStorage(env.STORAGE_URL, storageId, storageKey) }),
+    visit: async (address) => {
+      const answer = await fetch(address, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LinkCheck)', Accept: 'text/html,*/*' },
+        signal: AbortSignal.timeout(8000),
+      });
+      await answer.body?.cancel();
+      return answer.status;
+    },
     address: env.SITE_URL,
     code: env.CODE,
     secret: url,

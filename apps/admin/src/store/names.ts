@@ -272,3 +272,21 @@ export const slugFrom = (text: string) =>
     .replace(/[’'?]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
+
+/** Puts one type or tool in the place of another one, everywhere. */
+export function merged(draft: Item[], from: string, to: string): Item[] {
+  const gone = draft.find((i) => i.id === from);
+  return draft
+    .filter((i) => i.id !== from)
+    .map((i) => {
+      // A tool that stood in a skill layer leaves its place to the other one.
+      if (i.id === to) return i.parent_id ? i : { ...i, parent_id: gone?.parent_id ?? null };
+      if (i.kind !== 'project' && i.kind !== 'role') return i;
+      const text = JSON.stringify(i.data);
+      if (!text.includes(from)) return i;
+      const data = JSON.parse(text.replaceAll(from, to)) as { tools: { item: string }[] };
+      // Something that used both has it once now.
+      data.tools = data.tools.filter((t, n, all) => all.findIndex((x) => x.item === t.item) === n);
+      return { ...i, data } as unknown as Item;
+    });
+}

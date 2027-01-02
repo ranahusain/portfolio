@@ -97,6 +97,16 @@ export function Project({ s }: { s: Extract<SiteSection, { type: 'project' }> })
           ))}
         </div>
       )}
+      {p.results.length > 0 && (
+        <dl className="project-results">
+          {p.results.map((r) => (
+            <div key={r.label}>
+              <dt className="soft">{r.label}</dt>
+              <dd className="t-h1">{r.number}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {p.steps.length > 0 && (
         <div className={`project-steps ${short ? 'not-phones' : ''}`}>
           {p.stepsHeading && <h3 className="t-h2">{p.stepsHeading}</h3>}

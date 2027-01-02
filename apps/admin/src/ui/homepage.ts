@@ -36,15 +36,18 @@ export function sortHome(ids: string[]) {
   );
   change({ draft: draft.map((i) => filled.get(i.id) ?? i) });
 }
-export function takeOffHome(id: string) {
+export function takeOffHome(ids: string[]) {
   const { draft } = getState();
   const next = draft.flatMap((i) => {
     if (i.kind !== 'section') return [i];
     const s = i as unknown as Sect;
-    if (!idsOf(s).includes(id)) return [i];
-    if (s.data.type !== 'project-pair' || s.data.projects.length < 2) return [];
-    const projects = s.data.projects.filter((p) => p.item !== id);
-    return [{ ...s, data: { ...s.data, projects } } as unknown as Item];
+    const mine = idsOf(s);
+    if (!mine.some((id) => ids.includes(id))) return [i];
+    const left = s.data.type === 'project-pair' ? mine.filter((id) => !ids.includes(id)) : [];
+    if (!left.length) return [];
+    return [
+      { ...s, data: { ...s.data, projects: left.map((item) => ({ item })) } } as unknown as Item,
+    ];
   });
   change({ draft: next });
 }

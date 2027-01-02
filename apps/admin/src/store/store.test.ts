@@ -4,11 +4,12 @@ import { sample } from '../../../../packages/content/src/sample.ts';
 import { makeFile, readFile } from './backupFile.ts';
 import { closest, contrast, enough, unreadable } from './contrast.ts';
 import { differencesOf } from './differences.ts';
-import { nameFor } from './names.ts';
+import { merged, nameFor } from './names.ts';
 import {
   add,
   change,
   changesOf,
+  copy,
   edit,
   getState,
   itemsOf,
@@ -161,4 +162,28 @@ test('colours that are hard to read are found, with a better one close by', () =
   expect(unreadable(colours)).toEqual([]);
   expect(unreadable({ ...colours, ink: colours.paper }).length).toBeGreaterThan(0);
   expect(contrast(closest('#b4c4a4', '#fbfaf6'), '#fbfaf6')).toBeGreaterThanOrEqual(enough);
+});
+
+test('a merged tool is there once, and keeps its place in the skills', () => {
+  const layer = itemsOf(getState().draft, 'skill-layer')[0]?.id ?? '';
+  const a = add('tool', { name: 'Node' }, { parent_id: layer });
+  const b = add('tool', { name: 'Node.js' });
+  const project = add('project', { name: 'X', tools: [{ item: a }, { item: b }] });
+  const after = merged(getState().draft, a, b);
+  expect(after.some((i) => i.id === a)).toBe(false);
+  expect(after.find((i) => i.id === b)?.parent_id).toBe(layer);
+  expect(after.find((i) => i.id === project)?.data).toMatchObject({ tools: [{ item: b }] });
+});
+
+test('the cover of a copied album is its own photo', () => {
+  const album = add('album', { name: 'Day' }, { slug: 'day' });
+  const file = { media: '00000000-0000-4000-8000-000000009999' };
+  const photo = add('photo', { file }, { parent_id: album });
+  edit<'album'>(album, (d) => ({ ...d, cover: { item: photo } }));
+  const made = copy(album);
+  const [inside] = itemsOf(getState().draft, 'photo', made);
+  expect(inside?.id).not.toBe(photo);
+  expect(getState().draft.find((i) => i.id === made)?.data).toMatchObject({
+    cover: { item: inside?.id },
+  });
 });

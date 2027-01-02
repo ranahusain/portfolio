@@ -45,6 +45,7 @@ beforeAll(async () => {
         list: async () => ({ keys: [], list_complete: true }),
         delete: async () => {},
       },
+      visit: async () => 200,
       address: site,
       code: __CODE__,
       secret: 'only for tests',

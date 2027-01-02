@@ -220,7 +220,7 @@ export function PageSettings({ item }: { item: PageItem }) {
 }
 
 /** Keeps old links working when a published address changes. */
-function Forward({ owner, base }: { owner: Item | undefined; base: string }) {
+export function Forward({ owner, base }: { owner: Item | undefined; base: string }) {
   const { live, moved } = useStore();
   const was = live.find((i) => i.id === owner?.id)?.slug;
   if (!owner || !was || was === owner.slug) return null;

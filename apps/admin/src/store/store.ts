@@ -658,8 +658,15 @@ export function copy(id: string): string | null {
   const beside = itemsOf(state.draft, first.kind, first.parent_id);
   const next = beside[beside.findIndex((i) => i.id === id) + 1];
   const position = next ? (first.position + next.position) / 2 : first.position + 1;
+  // Inside a copy, such as the cover of an album, the copies point at each other.
+  const own = (data: Item['data']) => {
+    let text = JSON.stringify(data);
+    for (const [was, now] of ids) text = text.replaceAll(was, now);
+    return JSON.parse(text);
+  };
   const copies = all.map((i, n) => ({
     ...i,
+    data: own(i.data),
     id: ids.get(i.id) ?? newId(),
     parent_id: (i.parent_id && ids.get(i.parent_id)) ?? i.parent_id,
     ...(n === 0 && {

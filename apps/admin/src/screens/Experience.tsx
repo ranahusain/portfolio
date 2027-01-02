@@ -24,6 +24,7 @@ import {
   Eye,
   EyeOff,
   ListChecks,
+  type LucideIcon,
   Paperclip,
   Plus,
   Search,
@@ -257,7 +258,21 @@ function SectionForm({ section }: { section: Item<'section'> }) {
 }
 
 /** Choose several items of a list, and hide, show or delete them together. */
-export function SelectSeveral({ items, onDone }: { items: Item[]; onDone: () => void }) {
+export function SelectSeveral({
+  items,
+  more,
+  onDone,
+}: {
+  items: Item[];
+  /** One more thing to do with all of them. */
+  more?: {
+    text: string;
+    icon: LucideIcon;
+    can: (i: Item) => boolean;
+    run: (chosen: Item[]) => void;
+  };
+  onDone: () => void;
+}) {
   const [chosen, setChosen] = useState<string[]>([]);
   const act = useActions();
   const mine = items.filter((i) => chosen.includes(i.id));
@@ -289,6 +304,15 @@ export function SelectSeveral({ items, onDone }: { items: Item[]; onDone: () => 
         <Button icon={Eye} disabled={none} onClick={run(() => act.hide(mine, false))}>
           Show
         </Button>
+        {more && (
+          <Button
+            icon={more.icon}
+            disabled={!mine.some(more.can)}
+            onClick={run(() => more.run(mine.filter(more.can)))}
+          >
+            {more.text}
+          </Button>
+        )}
         <Button look="delete" icon={Trash2} disabled={none} onClick={run(() => act.remove(mine))}>
           Delete
         </Button>

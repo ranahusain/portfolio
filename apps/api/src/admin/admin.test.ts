@@ -60,6 +60,10 @@ const tools: Tools = {
     }),
     delete: async (key) => void kv.delete(key),
   },
+  visit: async (address) => {
+    if (address.includes('quiet')) throw new Error('no answer');
+    return Number(/\d{3}/.exec(address)?.[0] ?? 200);
+  },
   address: site,
   code: 'abc',
   secret: 'only for tests',
@@ -293,6 +297,49 @@ describe('editing and publishing', () => {
     expect(back.body.content.rows[0].data.title).toBe('One');
     const old = await request(app).get(`/api/admin/versions/${body.version}`).set(more);
     expect(old.body[0].data.title).toBe('One');
+  });
+
+  it('private notes stay with you', async () => {
+    const more = { Cookie: await cookie() };
+    const secret = 'ask two friends first';
+    const project = { ...role('x'), kind: 'project', slug: 'x', note: secret };
+    const data = { name: 'X', summary: 'Y', type: null };
+    await from('/save', { items: [{ ...project, data }] }, more).expect(200);
+    const start = { code: 'abc', changes: [{ id }], note: '' };
+    const sent = await from('/publish', start, more).expect(200);
+    const end = { code: 'abc', closed: false, searchable: true, paths: ['/'], listed: ['/'] };
+    await from(`/publish/${sent.body.version}/finish`, end, more).expect(200);
+    const mine = await request(app).get('/api/admin/content').set(more);
+    expect(mine.body.items[0].note).toBe(secret);
+    // What the pages are made from, what is stored for visitors, and what every version keeps.
+    const versions = await tools.db('select snapshot::text, changes::text from versions');
+    const everything = JSON.stringify([sent.body, [...kv.entries()], versions]);
+    expect(everything).toContain('"X');
+    expect(everything).not.toContain(secret);
+    // A word about a private field can't be hidden inside the public data either.
+    const sneaky = { ...project, revision: 1, data: { ...data, private_notes: secret } };
+    await from('/save', { items: [sneaky] }, more).expect(400);
+  });
+
+  it('opens a link and says what visitors find', async () => {
+    const more = { Cookie: await cookie() };
+    const check = async (address: unknown) => (await from('/check-link', { address }, more)).body;
+    expect(await check('https://example.com/404')).toEqual({ found: 'missing' });
+    expect(await check('https://example.com/503')).toEqual({ found: 'silent' });
+    expect(await check('https://quiet.example.com')).toEqual({ found: 'silent' });
+    expect(await check('https://example.com/403')).toEqual({ found: 'unsure' });
+    expect(await check('https://example.com/')).toEqual({ found: 'ok' });
+    const wrong = [
+      '',
+      7,
+      'ftp://example.com',
+      'http://localhost',
+      'http://10.0.0.1/',
+      'http://[::1]/',
+      'https://me:pass@example.com',
+      'https://example.com:8080',
+    ];
+    for (const address of wrong) expect(await check(address)).toEqual({ error: 'bad_address' });
   });
 
   it('makes one private link at a time', async () => {

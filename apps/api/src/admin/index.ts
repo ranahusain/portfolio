@@ -2,6 +2,7 @@ import { json, Router } from 'express';
 import { content } from './content';
 import { openDoors, ownSite } from './door';
 import { files } from './files';
+import { links } from './links';
 import { publishing } from './publish';
 import { failed, Refused, type Tools } from './tools';
 
@@ -20,6 +21,7 @@ export function admin(tools: Tools) {
   openDoors(router, tools);
   content(router, tools);
   files(router, tools);
+  links(router, tools);
   publishing(router, tools);
   router.use(failed);
   return router;

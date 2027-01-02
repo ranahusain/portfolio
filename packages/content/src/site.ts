@@ -165,7 +165,11 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
     const links = p.links
       .map((l) => ({ use: l.use, text: l.name, href: l.hidden ? null : address(l.link) }))
       .filter((l): l is typeof l & { href: string } => Boolean(l.href));
+    if (p.video && !links.some((l) => l.use === 'video')) {
+      links.push({ use: 'video', text: 'Watch the video', href: p.video });
+    }
     return {
+      results: p.results,
       id: p.id,
       name: p.name,
       summary: p.summary,

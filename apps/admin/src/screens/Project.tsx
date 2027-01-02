@@ -39,7 +39,7 @@ import {
   useStore,
 } from '../store/store.ts';
 import type { Item } from '../store/types.ts';
-import { answers } from '../ui/checkLink.ts';
+import { checkLink, type Found } from '../ui/checkLink.ts';
 import { Editor, ItemBar, ItemButtons, ItemFoot, ItemMore } from '../ui/Editor.tsx';
 import {
   type Bound,
@@ -56,6 +56,7 @@ import {
 import { Screen } from '../ui/Layout.tsx';
 import { drawings, PicturePick } from '../ui/pictures.tsx';
 import { VideoAddress } from '../ui/sectionForms.tsx';
+import { Forward } from './Pages.tsx';
 
 type Data = Content<'project'>;
 type Picture = NonNullable<Data['screenshot']>;
@@ -84,7 +85,7 @@ function PictureFields({ b, path, label }: { b: Bound; path: string; label: stri
 
 /** Asks whether a web address answers. */
 export function CheckLink({ address }: { address: string }) {
-  const [state, setState] = useState<'' | 'busy' | 'ok' | 'bad'>('');
+  const [state, setState] = useState<'' | 'busy' | 'failed' | Found>('');
   return (
     <>
       <Button
@@ -92,20 +93,31 @@ export function CheckLink({ address }: { address: string }) {
         busy={state === 'busy'}
         onClick={async () => {
           setState('busy');
-          setState((await answers(address)) ? 'ok' : 'bad');
+          setState(await checkLink(address).catch(() => 'failed' as const));
         }}
       >
         Check link
       </Button>
       {state === 'ok' && (
         <Notice is="good" action="Open it" onAction={() => open(address, '_blank', 'noreferrer')}>
-          This address answers. Open it once to see that it is the right page.
+          This link opens. Open it once to see that it is the right page.
         </Notice>
       )}
-      {state === 'bad' && (
+      {state === 'missing' && (
+        <Notice is="wrong">This page says “not found”. Visitors would see an error.</Notice>
+      )}
+      {state === 'silent' && (
         <Notice is="warning">
           This address didn’t answer when we checked. Visitors may see an error.
         </Notice>
+      )}
+      {state === 'unsure' && (
+        <Notice action="Open it" onAction={() => open(address, '_blank', 'noreferrer')}>
+          This website answers, but doesn’t let us look. Open it to see for yourself.
+        </Notice>
+      )}
+      {state === 'failed' && (
+        <Notice is="warning">The link couldn’t be checked just now. Try again.</Notice>
       )}
     </>
   );
@@ -178,6 +190,9 @@ function parts(item: Item<'project'>): {
               <DateField label="End" value={data.end} onChange={(v) => b.set('end', v)} />
             )}
           </div>
+          <span className="small">
+            Dates and team size are for you. Visitors don’t see them here.
+          </span>
           <Toggle
             label="I still work on it"
             on={data.end === 'now'}
@@ -196,6 +211,7 @@ function parts(item: Item<'project'>): {
             />
             <Address item={item} />
           </div>
+          <Forward owner={item as Item} base="/projects/" />
           <TextField {...b.text('part', 'My part')} long height={70} />
         </>
       ),
@@ -425,6 +441,12 @@ function Pictures({ item, b }: { item: Item<'project'>; b: Bound }) {
         <span className="small">Until you add one, visitors see a plain colour here.</span>
       )}
       <PictureFields b={b} path="phoneScreenshot" label="Phone screenshot" />
+      {data.pictures.length > 0 && (
+        <span className="small">
+          With no phone screenshot, visitors see the first of these beside the main one. The others
+          wait here for the case study.
+        </span>
+      )}
       {data.pictures.length > 0 && (
         <SmallList
           bound={b}

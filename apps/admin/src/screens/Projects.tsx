@@ -41,7 +41,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { count, titleOf } from '../store/names.ts';
+import { count, merged, titleOf } from '../store/names.ts';
 import { add, change, getState, itemsOf, order, setAt, undo, useStore } from '../store/store.ts';
 import type { Item } from '../store/types.ts';
 import { useActions } from '../ui/actions.ts';
@@ -95,15 +95,7 @@ function TypesAndTools({ onClose }: { onClose: () => void }) {
     projects.filter((p) => p.data.type?.item === id || p.data.tools.some((t) => t.item === id));
   const merge = (from: string, to: string) => {
     const name = nameOf(from, draft);
-    change({
-      draft: getState()
-        .draft.filter((i) => i.id !== from)
-        .map((i) =>
-          i.kind === 'project' || i.kind === 'role'
-            ? { ...i, data: JSON.parse(JSON.stringify(i.data).replaceAll(from, to)) }
-            : i,
-        ),
-    });
+    change({ draft: merged(getState().draft, from, to) });
     setMerging(null);
     toast({ text: `“${name}” is now “${nameOf(to, draft)}”`, action: 'Undo', onAction: undo });
   };
@@ -263,7 +255,7 @@ export function Projects() {
                 icon: StarOff,
                 text: 'Take off the homepage',
                 onClick: () => {
-                  takeOffHome(p.id);
+                  takeOffHome([p.id]);
                   toast({
                     text: `“${p.data.name}” is off the homepage`,
                     action: 'Undo',
@@ -441,7 +433,23 @@ export function Projects() {
         </>
       )}
       {several ? (
-        <SelectSeveral items={projects as Item[]} onDone={() => setSeveral(false)} />
+        <SelectSeveral
+          items={base as Item[]}
+          more={{
+            text: 'Take off the homepage',
+            icon: StarOff,
+            can: (i) => home.includes(i.id),
+            run: (chosen) => {
+              takeOffHome(chosen.map((i) => i.id));
+              toast({
+                text: `${count(chosen.length, 'project')} off the homepage`,
+                action: 'Undo',
+                onAction: undo,
+              });
+            },
+          }}
+          onDone={() => setSeveral(false)}
+        />
       ) : !projects.length ? (
         <Empty
           icon={FolderKanban}
