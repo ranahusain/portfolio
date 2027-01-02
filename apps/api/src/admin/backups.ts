@@ -11,7 +11,7 @@ export const backupList = `(select coalesce(json_agg(json_build_object('id', b.i
 
 /**
  * All content with its notes and trash, and all messages. The pictures themselves stay in the
- * storage. Sign-ins, passwords and visitor numbers are never part of it.
+ * storage. Sign-ins and passwords are never part of it.
  * It comes as text, so Cloudflare has nothing to read or write again.
  */
 const everything = `select json_build_object(
@@ -23,6 +23,7 @@ const everything = `select json_build_object(
   'resume_links', (select coalesce(json_agg(l), '[]') from resume_links l),
   'named_links', (select coalesce(json_agg(n), '[]') from named_links n),
   'redirects', (select coalesce(json_agg(d), '[]') from redirects d),
+  'numbers', (select coalesce(json_agg(s), '[]') from stats_daily s),
   'message_months', (select message_months from admin_account)
 )::text as body`;
 
@@ -77,6 +78,8 @@ async function removeOld({ db, storage }: Tools) {
 
 /** Every night: first a backup, and only after a good one the old trash is emptied. */
 export async function nightly(tools: Tools) {
+  // The codes of yesterday's visitors.
+  await tools.db('delete from visit_days where day < stats_day()');
   if (!(await backUp(tools, 'daily'))) return;
   await tools.db("select empty_trash(now() - interval '30 days')");
   await removeFiles(tools);

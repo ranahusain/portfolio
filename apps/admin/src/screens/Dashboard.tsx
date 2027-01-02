@@ -24,6 +24,7 @@ import {
   titleOf,
   whatOf,
 } from '../store/names.ts';
+import { pointsOf, totalOf, useNumbers } from '../store/numbers.ts';
 import { backupNow, hasResume, itemsOf, useChanges, useStore } from '../store/store.ts';
 import type { State } from '../store/types.ts';
 import { PlaceLink, QuickAdd, Screen, useSheets, useUnread } from '../ui/Layout.tsx';
@@ -152,6 +153,8 @@ export function Dashboard() {
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const last = versions[0];
+  const { found } = useNumbers(7);
+  const week = typeof found === 'string' ? [] : pointsOf(found, 7);
   const site = useSite(Boolean(last));
   const backup = backupNow(store);
   const recent = changes.slice(0, phone ? 3 : 5);
@@ -325,8 +328,26 @@ export function Dashboard() {
     </Panel>
   );
   const seen = (
-    <Panel title="Visitors this week">
-      <p>No numbers yet. Counting visitors starts later.</p>
+    <Panel
+      title="Visitors this week"
+      right={
+        <Link to="/visitor-numbers" className="link">
+          See more
+        </Link>
+      }
+    >
+      {found === 'waiting' ? (
+        <Bone width="85%" height={80} />
+      ) : found === 'failed' ? (
+        <p>The numbers didn’t load. Counting goes on.</p>
+      ) : !found.since ? (
+        <p>Numbers appear after your first visitor. Your own visits are never counted.</p>
+      ) : (
+        <>
+          <span className="serif text-[2.75rem] leading-[50px]">{totalOf(week)}</span>
+          <WeekLine values={week} />
+        </>
+      )}
     </Panel>
   );
   const adding = (

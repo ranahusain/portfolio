@@ -129,6 +129,8 @@ export default {
       if (!api.fetch) throw new Error('The API handler is missing.');
       // The Node layer cuts this header at its first comma, and then every browser looks like Safari.
       const headers = new Headers(request.headers);
+      // Only Cloudflare says from which country a visit comes.
+      headers.set('cf-ipcountry', String(request.cf?.country ?? ''));
       headers.set('user-agent', (headers.get('user-agent') ?? '').replaceAll(',', ''));
       return api.fetch(new Request(request, { headers }), env, ctx);
     }

@@ -247,7 +247,7 @@ function Block({ b }: { b: SiteBlock }) {
       return (
         <Section look={b} name="story-buttons">
           {b.heading && <h2 className="t-h1">{b.heading}</h2>}
-          <div className="buttons">
+          <div className="buttons" data-project>
             {b.buttons.map((x) => (
               <Button key={x.text} go={x} />
             ))}

@@ -5,6 +5,7 @@ import { openDoors, ownSite } from './door';
 import { files } from './files';
 import { messageTools } from './inbox';
 import { links } from './links';
+import { numbers } from './numbers';
 import { publishing } from './publish';
 import { resumes } from './resumes';
 import { failed, Refused, type Tools } from './tools';
@@ -28,6 +29,7 @@ export function admin(tools: Tools) {
   resumes(router, tools);
   messageTools(router, tools);
   backups(router, tools);
+  numbers(router, tools);
   publishing(router, tools);
   router.use(failed);
   return router;

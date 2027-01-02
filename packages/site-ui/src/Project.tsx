@@ -75,7 +75,7 @@ export function Project({ s }: { s: Extract<SiteSection, { type: 'project' }> })
           {short && <p className="soft only-phones">{p.phoneDescription}</p>}
           {p.part && !saysPart && <p className="t-small accent">{p.part}</p>}
           {(p.story || links.length > 0) && (
-            <div className="project-links">
+            <div className="project-links" data-project>
               {p.story && (
                 <Button go={{ text: 'Read the case study', href: p.story, look: 'main' }} />
               )}
@@ -153,7 +153,7 @@ export function ProjectPair({ s }: { s: Extract<SiteSection, { type: 'project-pa
           {p.description && <Words className="soft" text={p.description} />}
           {p.tools.length > 0 && <p className="soft">Built with {joined(p.tools)}.</p>}
           {(p.story || p.links.length > 0) && (
-            <div className="project-links">
+            <div className="project-links" data-project>
               {p.story && <TextLink text="Read the case study" href={p.story} />}
               {useful(p.links).map((l) => (
                 <TextLink key={l.text} {...l} />

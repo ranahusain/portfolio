@@ -8,7 +8,7 @@ export const bucketOf = (path: string): Bucket =>
 export const mainAddress = `(select '/resume/' || lower(file_name) from resumes
   where is_main and deleted_at is null)`;
 
-const programs = /bot|crawl|spider|slurp|preview|monitor|curl|wget|python|headless/i;
+export const programs = /bot|crawl|spider|slurp|preview|monitor|curl|wget|python|headless/i;
 
 /**
  * A resume for a visitor: the main one at /resume/..., or another one with its private link at
@@ -43,7 +43,7 @@ export async function resumeFor(
       ? db('update resume_links set downloads = downloads + 1 where id = $1', [row.link])
       : db(
           `with one as (update resumes set downloads = downloads + 1 where id = $1)
-           insert into stats_daily (day, metric, total) values (current_date, 'resume-download', 1)
+           insert into stats_daily (day, metric, total) values (stats_day(), 'resume-download', 1)
            on conflict on constraint stats_daily_once do update set total = stats_daily.total + 1`,
           [row.id],
         );

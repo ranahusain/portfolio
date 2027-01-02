@@ -1,4 +1,6 @@
 import {
+  Ask,
+  Bone,
   Button,
   Empty,
   IconButton,
@@ -12,25 +14,41 @@ import {
   usePhone,
   useToast,
 } from '@portfolio/admin-ui';
-import { ChartLine, Copy, Link as LinkIcon, Pencil, Trash2, TrendingUp } from 'lucide-react';
+import { ChartLine, Copy, Link as LinkIcon, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { ask } from '../store/api.ts';
 import { count } from '../store/names.ts';
-import { actions, countries, sources, views, visitors, visitorsByMonth } from '../store/numbers.ts';
-import { change, getState, newId, useStore } from '../store/store.ts';
+import {
+  type Bar,
+  type Counted,
+  countryName,
+  type Named,
+  type Period,
+  type Point,
+  partsOf,
+  placeName,
+  pointsOf,
+  shortDay,
+  top,
+  totalOf,
+  useNumbers,
+} from '../store/numbers.ts';
+import { useStore } from '../store/store.ts';
 import type { Item } from '../store/types.ts';
 import { Screen } from '../ui/Layout.tsx';
 import { useTab } from '../ui/useTab.ts';
 import { addressOf } from './Pages.tsx';
 import { findable } from './Sharing.tsx';
 
-type Period = 'week' | 'month' | 'year';
-type Point = { day: string; count: number };
 const periods = [
-  ['week', '7 days'],
-  ['month', '30 days'],
-  ['year', '12 months'],
+  ['7', '7 days'],
+  ['30', '30 days'],
+  ['365', '12 months'],
 ] as const;
+type Choice = (typeof periods)[number][0];
+/** With fewer visitors a line says little. */
+const enough = 20;
 
 /** Visitors for each day or month. Move along it to read one point. */
 function Chart({ points, wide }: { points: Point[]; wide: boolean }) {
@@ -116,8 +134,9 @@ function Chart({ points, wide }: { points: Point[]; wide: boolean }) {
   );
 }
 
-function Bars({ values }: { values: readonly (readonly [string, number])[] }) {
+function Bars({ values }: { values: Bar[] }) {
   const most = Math.max(...values.map(([, n]) => n));
+  if (!values.length) return <p>Nothing yet.</p>;
   return (
     <ul className="flex flex-col gap-3">
       {values.map(([name, n]) => (
@@ -138,35 +157,45 @@ function Bars({ values }: { values: readonly (readonly [string, number])[] }) {
 
 /* Named links ------------------------------------------------------------- */
 
-type Named = { id: string; name: string; path: string; code: string };
-/** Named links are small choices of the admin until the server counts visits. */
-const read = (): Named[] => {
-  try {
-    return JSON.parse(String(getState().prefs.namedLinks ?? '[]')) as Named[];
-  } catch {
-    return [];
-  }
-};
-const write = (links: Named[]) =>
-  change({ prefs: { ...getState().prefs, namedLinks: JSON.stringify(links) } });
-const addressOfLink = (l: Named) => `yoursite.com${l.path}?from=${l.code}`;
-const freshCode = () =>
-  [...crypto.getRandomValues(new Uint8Array(4))].map((n) => (n % 36).toString(36)).join('');
+const addressOfLink = (l: Named) => `${location.origin}${l.path}?from=${l.code}`;
+type Links = (links: Named[]) => void;
 
-function LinkDialog({ link, onClose }: { link: Named | null; onClose: () => void }) {
+function LinkDialog({
+  link,
+  onLinks,
+  onClose,
+}: {
+  link: Named | null;
+  onLinks: Links;
+  onClose: () => void;
+}) {
   const { draft } = useStore();
   const toast = useToast();
-  const [now, setNow] = useState<Named>(
-    link ?? { id: newId(), name: '', path: '/', code: freshCode() },
-  );
+  const [now, setNow] = useState(link ?? { name: '', path: '/' });
+  const [busy, setBusy] = useState(false);
   const title = link ? 'Change this link' : 'Create a named link';
   const save = async () => {
-    const all = read();
-    write(link ? all.map((l) => (l.id === now.id ? now : l)) : [...all, now]);
-    onClose();
-    if (link) return toast({ text: 'Link saved' });
-    await navigator.clipboard.writeText(`https://${addressOfLink(now)}`);
-    toast({ text: 'Link created and copied' });
+    setBusy(true);
+    try {
+      const { name, path } = now;
+      const links = await ask<Named[]>('/named-links', {
+        ...(link && { id: link.id }),
+        name,
+        path,
+      });
+      onLinks(links);
+      onClose();
+      const made = links.at(-1);
+      if (link || !made) return toast({ text: 'Link saved' });
+      const copied = await navigator.clipboard.writeText(addressOfLink(made)).then(
+        () => true,
+        () => false,
+      );
+      toast({ text: copied ? 'Link created and copied' : 'Link created' });
+    } catch {
+      setBusy(false);
+      toast({ text: 'The link wasn’t saved. Check your internet and try again.' });
+    }
   };
   return (
     <Overlay name={title} width={540} onClose={onClose}>
@@ -190,18 +219,20 @@ function LinkDialog({ link, onClose }: { link: Named | null; onClose: () => void
         })}
         onChange={(path) => setNow({ ...now, path })}
       />
-      <TextField
-        label="Link"
-        fixed
-        value={addressOfLink(now)}
-        hint="The name isn’t in the link."
-        onChange={() => {}}
-      />
+      {link && (
+        <TextField
+          label="Link"
+          fixed
+          value={addressOfLink({ ...link, ...now })}
+          hint="The name isn’t in the link."
+          onChange={() => {}}
+        />
+      )}
       <div className="flex justify-end gap-3">
         <Button look="quiet" onClick={onClose}>
           Cancel
         </Button>
-        <Button look="main" disabled={!now.name.trim()} onClick={save}>
+        <Button look="main" busy={busy} disabled={!now.name.trim()} onClick={save}>
           {link ? 'Save' : 'Create and copy'}
         </Button>
       </div>
@@ -209,10 +240,17 @@ function LinkDialog({ link, onClose }: { link: Named | null; onClose: () => void
   );
 }
 
-function NamedLinks({ onOpen }: { onOpen: (link: Named | null) => void }) {
-  useStore();
+function NamedLinks({
+  links,
+  onLinks,
+  onOpen,
+}: {
+  links: Named[];
+  onLinks: Links;
+  onOpen: (link: Named | null) => void;
+}) {
   const toast = useToast();
-  const links = read();
+  const [asked, setAsked] = useState<Named | null>(null);
   return (
     <Panel
       title="Named links"
@@ -222,13 +260,17 @@ function NamedLinks({ onOpen }: { onOpen: (link: Named | null) => void }) {
         <div key={l.id} className="line">
           <div className="min-w-0 flex-1">
             <div className="font-medium">{l.name}</div>
-            <div className="small">Not opened yet</div>
+            <div className="small">
+              {l.last
+                ? `Opened ${count(l.opened, 'time', 'times')}, last on ${shortDay(l.last)}`
+                : 'Not opened yet'}
+            </div>
           </div>
           <IconButton
             icon={Copy}
             name={`Copy the link of ${l.name}`}
             onClick={async () => {
-              await navigator.clipboard.writeText(`https://${addressOfLink(l)}`);
+              await navigator.clipboard.writeText(addressOfLink(l));
               toast({ text: 'Link copied' });
             }}
           />
@@ -240,15 +282,7 @@ function NamedLinks({ onOpen }: { onOpen: (link: Named | null) => void }) {
                 icon: Trash2,
                 text: 'Delete',
                 red: true,
-                onClick: () => {
-                  write(links.filter((x) => x.id !== l.id));
-                  toast({
-                    text: `“${l.name}” deleted`,
-                    icon: Trash2,
-                    action: 'Undo',
-                    onAction: () => write(links),
-                  });
-                },
+                onClick: () => setAsked(l),
               },
             ]}
           />
@@ -257,6 +291,24 @@ function NamedLinks({ onOpen }: { onOpen: (link: Named | null) => void }) {
       <Button className="self-start" icon={LinkIcon} onClick={() => onOpen(null)}>
         Create a link
       </Button>
+      {asked && (
+        <Ask
+          title={`Delete “${asked.name}”?`}
+          text="The link still opens your site, but it is no longer counted. Its number is deleted too."
+          yes="Delete"
+          no="Keep it"
+          onNo={() => setAsked(null)}
+          onYes={async () => {
+            setAsked(null);
+            try {
+              onLinks(await ask<Named[]>('/named-links/delete', { id: asked.id }));
+              toast({ text: `“${asked.name}” deleted`, icon: Trash2 });
+            } catch {
+              toast({ text: 'The link wasn’t deleted. Check your internet and try again.' });
+            }
+          }}
+        />
+      )}
     </Panel>
   );
 }
@@ -272,91 +324,137 @@ const Big = ({ n, text }: { n: number; text: string }) => (
   </div>
 );
 
-export function Numbers() {
+function Everything({ found, period }: { found: Counted; period: Period }) {
   const phone = usePhone();
-  const [period, setPeriod] = useTab<Period>('month', 'period');
-  const [params, setParams] = useSearchParams();
-  const [open, setOpen] = useState<Named | null | undefined>(undefined);
-  const points =
-    period === 'week' ? visitors.slice(-7) : period === 'month' ? visitors : visitorsByMonth;
-  const all = points.reduce((sum, p) => sum + p.count, 0);
-  const month = visitors.reduce((sum, p) => sum + p.count, 0);
-  const part = (n: number) => Math.max(1, Math.round((n * all) / month));
-  const parts = (list: readonly (readonly [string, number])[]) =>
-    list.map(([name, n]) => [name, part(n)] as const);
-  const state = params.get('state');
-  const choose = (
-    <Segments name="Period" wide={phone} value={period} options={periods} onChange={setPeriod} />
-  );
-  const dialog = open !== undefined && (
-    <LinkDialog link={open} onClose={() => setOpen(undefined)} />
-  );
-  const numbers = (
+  const { draft } = useStore();
+  const points = pointsOf(found, period);
+  const all = totalOf(points);
+  const time = period === 365 ? '12 months' : `${period} days`;
+  const part = (metric: string) => partsOf(found, metric);
+  const total = (metric: string) => part(metric).reduce((sum, [, n]) => sum + n, 0);
+  const computers = part('device').find(([name]) => name === 'computer')?.[1] ?? 0;
+  const share = Math.round((computers / Math.max(1, total('device'))) * 100);
+  // Two addresses can have one name, such as an old and a new one.
+  const named = (bars: Bar[], name: (from: string) => string) => {
+    const sums = new Map<string, number>();
+    for (const [from, n] of bars) sums.set(name(from), (sums.get(name(from)) ?? 0) + n);
+    return [...sums];
+  };
+  const actions = [
+    ['Resume downloads', total('resume-download')],
+    ['Messages sent', total('message')],
+    ['Demo links opened', total('demo-open')],
+    ['Code links opened', total('code-open')],
+  ] as const;
+  // Only compare when there was counting in the whole time before.
+  const compared =
+    found.since &&
+    Date.parse(found.today) - Date.parse(found.since) >= (2 * period - 1) * 86_400_000 &&
+    all !== found.before;
+  return (
     <>
       <Panel className={phone ? '!p-4' : ''}>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <Big
             n={all}
-            text={`visitors in the last ${period === 'week' ? '7 days' : period === 'month' ? '30 days' : '12 months'}`}
+            text={`${count(all, 'visitor', 'visitors').replace(/^\S+ /, '')} in the last ${time}`}
           />
-          <span className="small flex items-center gap-1.5 lg:pt-2.5">
-            <TrendingUp size={18} aria-hidden="true" />
-            More than the {period === 'week' ? '7 days' : period === 'month' ? '30 days' : 'year'}{' '}
-            before
-          </span>
+          {compared && (
+            <span className="small lg:pt-2.5">
+              {all > found.before ? 'More' : 'Fewer'} than the {time} before, {found.before}
+            </span>
+          )}
         </div>
-        <Chart points={points} wide={!phone} />
+        {all >= enough ? (
+          <Chart points={points} wide={!phone} />
+        ) : (
+          <Notice>
+            A chart appears after {enough} visitors, so a quiet day doesn’t look like bad news.
+          </Notice>
+        )}
+        <span className="small">
+          Someone who comes back on another day counts again.
+          {found.since && ` Counting started on ${shortDay(found.since)}.`}
+        </span>
       </Panel>
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-5">
         {actions.map(([name, n]) => (
           <div key={name} className="panel !gap-1 !p-4">
             <span className="small">{name}</span>
-            <span className="serif text-[30px] leading-[38px]">{part(n)}</span>
+            <span className="serif text-[30px] leading-[38px]">{n}</span>
           </div>
         ))}
       </div>
       <div className="grid items-start gap-4 lg:grid-cols-3 lg:gap-5">
         <Panel title="Where they came from">
-          <Bars values={parts(sources)} />
+          <Bars values={part('source')} />
         </Panel>
         <Panel title="Most viewed">
-          <Bars values={parts(views)} />
+          <Bars
+            values={top(
+              named(part('view'), (path) => placeName(path, draft)),
+              6,
+              'Other pages',
+            )}
+          />
         </Panel>
         <Panel title="Countries">
-          <Bars values={parts(countries)} />
+          <Bars values={top(named(part('country'), countryName), 6, 'Other countries')} />
         </Panel>
       </div>
+      {total('device') > 0 && (
+        <Panel title="Phone or computer">
+          <div className="flex gap-0.5" aria-hidden="true">
+            <span className="h-3.5 rounded-[3px] bg-forest" style={{ width: `${share}%` }} />
+            <span className="h-3.5 flex-1 rounded-[3px] bg-sage" />
+          </div>
+          <div className="flex justify-between">
+            <span>
+              Computer <span className="font-medium">{share}%</span>
+            </span>
+            <span>
+              Phone <span className="font-medium">{100 - share}%</span>
+            </span>
+          </div>
+        </Panel>
+      )}
     </>
   );
-  const devices = (
-    <Panel title="Phone or computer">
-      <div className="flex gap-0.5" aria-hidden="true">
-        <span className="h-3.5 w-[58%] rounded-[3px] bg-forest" />
-        <span className="h-3.5 flex-1 rounded-[3px] bg-sage" />
-      </div>
-      <div className="flex justify-between">
-        <span>
-          Computer <span className="font-medium">58%</span>
-        </span>
-        <span>
-          Phone <span className="font-medium">42%</span>
-        </span>
-      </div>
-    </Panel>
-  );
-  const privacy = (
-    <Notice>No cookies and nothing personal about visitors. Your own visits are left out.</Notice>
+}
+
+export function Numbers() {
+  const phone = usePhone();
+  const [chosen, setChosen] = useTab<Choice>('30', 'period');
+  const [params] = useSearchParams();
+  const [open, setOpen] = useState<Named | null | undefined>(undefined);
+  const period = Number(chosen) as Period;
+  const { found: real, load, setFound } = useNumbers(period);
+  const state = params.get('state');
+  const found = state === 'failed' ? 'failed' : real;
+  const ready = typeof found === 'string' ? null : found;
+  const none = state === 'none' || (ready && !ready.since);
+  const onLinks = (links: Named[]) => ready && setFound({ ...ready, links });
+  const choose = (
+    <Segments name="Period" wide={phone} value={chosen} options={periods} onChange={setChosen} />
   );
   return (
-    <Screen
-      title="Visitor numbers"
-      intro="Example numbers, to show the design."
-      right={!state && choose}
-      phone={{ back: '/more', tab: 'More' }}
-    >
-      {phone && !state && choose}
-      {phone && <span className="small">Example numbers, to show the design.</span>}
-      {state === 'none' && (
+    <Screen title="Visitor numbers" right={!none && choose} phone={{ back: '/more', tab: 'More' }}>
+      {phone && !none && choose}
+      {found === 'waiting' && (
+        <Panel>
+          <span className="sr-only" role="status">
+            Loading
+          </span>
+          <Bone width="30%" height={40} />
+          <Bone width="100%" height={180} />
+        </Panel>
+      )}
+      {found === 'failed' && (
+        <Notice is="wrong" action="Try again" onAction={load}>
+          The numbers didn’t load. Nothing is lost, and counting goes on.
+        </Notice>
+      )}
+      {none && (
         <Empty
           icon={ChartLine}
           title="No visitors yet"
@@ -367,31 +465,19 @@ export function Numbers() {
           </Button>
         </Empty>
       )}
-      {state === 'few' && (
-        <Panel>
-          <Big n={7} text={`${count(7, 'visitor').slice(2)} since ${visitors.at(-4)?.day}`} />
-          <Notice>
-            A chart appears after 20 visitors, so a quiet day doesn’t look like bad news.
-          </Notice>
-        </Panel>
-      )}
-      {state === 'failed' && (
-        <Notice is="wrong" action="Try again" onAction={() => setParams({}, { replace: true })}>
-          The numbers didn’t load. Nothing is lost, and counting goes on.
-        </Notice>
-      )}
-      {!state && numbers}
-      {!state && (
+      {ready && !none && <Everything found={ready} period={period} />}
+      {ready && (
         <div className="grid items-start gap-4 lg:grid-cols-2 lg:gap-5">
-          {phone && devices}
-          <NamedLinks onOpen={setOpen} />
-          <div className="flex flex-col gap-4 lg:gap-5">
-            {!phone && devices}
-            {privacy}
-          </div>
+          <NamedLinks links={ready.links} onLinks={onLinks} onOpen={setOpen} />
+          <Notice>
+            No cookies and nothing personal about visitors. Your own visits are left out while you
+            are signed in here.
+          </Notice>
         </div>
       )}
-      {dialog}
+      {open !== undefined && (
+        <LinkDialog link={open} onLinks={onLinks} onClose={() => setOpen(undefined)} />
+      )}
     </Screen>
   );
 }

@@ -832,3 +832,91 @@ describe('backups', () => {
     expect(loose.id).not.toBe(kept.id);
   });
 });
+
+describe('visitor numbers', () => {
+  const chrome = 'Mozilla/5.0 (Windows NT 10.0) Chrome/130';
+  const visit = (body: object, more: Record<string, string> = {}) =>
+    request(app)
+      .post('/api/seen')
+      .set({
+        Origin: site,
+        'cf-connecting-ip': '1.1.1.1',
+        'cf-ipcountry': 'PK',
+        'User-Agent': chrome,
+        ...more,
+      })
+      .send({ what: 'view', path: '/', from: '', ...body });
+  const numbers = async () => {
+    await Promise.all(waiting);
+    const Cookie = await cookie();
+    return (await request(app).get('/api/admin/numbers/30').set({ Cookie }).expect(200)).body;
+  };
+  const totals = (parts: { metric: string; name: string; total: number }[]) =>
+    Object.fromEntries(parts.map((p) => [`${p.metric} ${p.name}`.trim(), p.total]));
+
+  it('counts a person once a day, and every page they open', async () => {
+    await visit({ from: 'www.linkedin.com' }).expect(200);
+    await visit({ path: '/projects' }).expect(200);
+    await visit({ what: 'code' }).expect(200);
+    await visit({}, { 'cf-connecting-ip': '2.2.2.2', 'User-Agent': `${chrome} Mobile` });
+    const found = await numbers();
+    expect(found.days).toEqual([[found.today, 2]]);
+    expect(totals(found.parts)).toEqual({
+      'country PK': 2,
+      'source LinkedIn': 1,
+      'source Direct': 1,
+      'device computer': 1,
+      'device phone': 1,
+      'view /': 2,
+      'view /projects': 1,
+      'code-open': 1,
+    });
+  });
+
+  it('leaves out yourself, programs, other websites and made-up addresses', async () => {
+    await visit({}, { Cookie: await cookie() }).expect(200);
+    await visit({}, { 'User-Agent': 'Googlebot/2.1' }).expect(200);
+    await visit({}, { Origin: 'https://other.com' }).expect(403);
+    await visit({ path: '/<script>' }).expect(400);
+    await visit({ what: 'visitor' }).expect(400);
+    const found = await numbers();
+    expect([found.since, found.days, found.parts]).toEqual([null, [], []]);
+  });
+
+  it('keeps nothing about one visitor after the day', async () => {
+    await visit({});
+    await Promise.all(waiting);
+    const [row] = await tools.db('select code from visitors_today');
+    expect(row.code).toMatch(/^[0-9a-f]{64}$/);
+    await tools.db('update visit_days set day = day - 1');
+    await nightly(tools);
+    expect([await count('visitors_today'), await count('visit_days')]).toEqual([0, 0]);
+    // The same person has another code the next day.
+    await visit({});
+    await Promise.all(waiting);
+    expect((await tools.db('select code from visitors_today'))[0].code).not.toBe(row.code);
+  });
+
+  it('stops counting a program that reloads all day', async () => {
+    await visit({});
+    await Promise.all(waiting);
+    await tools.db('update visitors_today set seen = 200');
+    await visit({});
+    expect(totals((await numbers()).parts)['view /']).toBe(1);
+  });
+
+  it('counts a named link, and its name is never in the address', async () => {
+    const Cookie = await cookie();
+    const made = await from('/named-links', { name: 'Company', path: '/projects' }, { Cookie });
+    const [link] = made.body;
+    expect(link).toMatchObject({ name: 'Company', path: '/projects', opened: 0, last: null });
+    expect(link.code).toMatch(/^[a-z2-9]{6}$/);
+    await visit({ path: '/projects', link: link.code });
+    await visit({ path: '/projects', link: 'wrong' });
+    expect((await numbers()).links[0]).toMatchObject({ opened: 1 });
+    await from('/named-links', { name: 'x', path: '//evil.com' }, { Cookie }).expect(400);
+    await from('/named-links', { name: 'x', path: '/' }).expect(401);
+    const left = await from('/named-links/delete', { id: link.id }, { Cookie }).expect(200);
+    expect(left.body).toEqual([]);
+  });
+});

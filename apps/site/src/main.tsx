@@ -1,4 +1,4 @@
-import { Page } from '@portfolio/site-ui';
+import { countVisit, Page } from '@portfolio/site-ui';
 import type { Wake } from '@portfolio/site-ui/publish';
 import { StrictMode } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
@@ -17,6 +17,7 @@ if (ready) {
       <Page site={site} path={path} />
     </StrictMode>,
   );
+  countVisit(path);
 } else {
   // Nothing is published here, such as on your own computer.
   createRoot(root).render(

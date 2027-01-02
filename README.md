@@ -41,7 +41,7 @@ At `/admin/`. One account signs in with a username and password. Neon Auth keeps
 - History keeps every published version, and can bring one back.
 - A private link (`/p/...`) shows the draft for 7 days. It can be turned off.
 
-Backups are made every night (`apps/api/src/admin/backups.ts`). Not connected yet: visitor numbers and schedules. `/admin/all-screens` lists every screen and `/admin/parts` every part.
+Backups are made every night (`apps/api/src/admin/backups.ts`). Visitors are counted without cookies, as totals only (`apps/api/src/seen.ts`). Not connected yet: schedules. `/admin/all-screens` lists every screen and `/admin/parts` every part.
 
 ## Versions
 

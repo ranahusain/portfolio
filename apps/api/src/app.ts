@@ -2,6 +2,7 @@ import type { Site } from '@portfolio/content';
 import express from 'express';
 import { admin, type Tools } from './admin';
 import { messages } from './messages';
+import { seen } from './seen';
 
 export type AppInfo = {
   version: 'local' | 'test' | 'live';
@@ -33,6 +34,7 @@ export function createApp(info: AppInfo) {
   if (tools) {
     app.use('/api/admin', admin(tools));
     app.use('/api/messages', messages(tools));
+    app.use('/api/seen', seen(tools));
   }
 
   if (preview) {

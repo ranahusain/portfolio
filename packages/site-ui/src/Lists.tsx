@@ -39,7 +39,7 @@ function Card({ p }: { p: SiteProject }) {
   const code = p.links.find((l) => l.use === 'code') ?? p.links[0];
   const colour = p.colour || '#dde5d1';
   return (
-    <li>
+    <li data-project>
       <div
         className="cover"
         style={picture ? undefined : { background: colour, color: isDark(colour) ? '#f4f6ee' : '' }}

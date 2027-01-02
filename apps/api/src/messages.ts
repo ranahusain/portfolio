@@ -124,6 +124,7 @@ export function messages(tools: Tools): Router {
     );
     if (!saved) throw new Refused(429, 'too_many');
     const after = async () => {
+      if (!spam) await db("select add_one('message')");
       if (!spam && form.alert) await sendAlerts(tools, [saved.id]);
       await db('select tidy_messages()');
     };
