@@ -14,6 +14,7 @@ const parts = (version: string, check: string) => `json_build_object(
      where state = 'ready' and mime like 'image/%' and ${version}.snapshot::text like '%' || id || '%') m),
   'resume', ${mainAddress},
   'redirects', (select coalesce(json_object_agg(from_path, to_path), '{}') from redirects))`;
+const cardName = /^[0-9a-f]{16}$/;
 const build = (at: string | Date) => new Date(at).getTime().toString(36);
 
 export function publishing(router: Router, tools: Tools) {
@@ -68,13 +69,25 @@ export function publishing(router: Router, tools: Tools) {
     res.json({ ok: true });
   });
 
+  /** The picture that a shared link shows. Its name says what is on it. */
+  router.put('/publish/:id/card', raw({ type: () => true, limit: '2mb' }), async (req, res) => {
+    const name = String(req.query.name ?? '');
+    const body = req.body as Buffer;
+    if (!cardName.test(name) || body?.[0] !== 0xff || body[1] !== 0xd8) {
+      throw new Refused(400, 'bad_path');
+    }
+    await pages.put(`share/${name}.jpg`, new Uint8Array(body).buffer);
+    res.json({ ok: true });
+  });
+
   /** The switch. Asking again after a lost answer finishes the work. */
   router.post('/publish/:id/finish', async (req, res) => {
     sameCode(req.body?.code);
-    const { closed, searchable, paths, listed } = req.body;
+    const { closed, searchable, paths, listed, cards = [] } = req.body;
     const fine = (list: unknown) =>
       Array.isArray(list) && list.every((p) => typeof p === 'string' && p.startsWith('/'));
-    if (!fine(paths) || !fine(listed)) throw new Refused(400, 'bad_path');
+    const named = Array.isArray(cards) && cards.every((c) => cardName.test(String(c)));
+    if (!fine(paths) || !fine(listed) || !named) throw new Refused(400, 'bad_path');
     const [version] = await db('select state, restored_from from versions where id = $1', [
       req.params.id,
     ]);
@@ -102,7 +115,11 @@ export function publishing(router: Router, tools: Tools) {
       listed,
       redirects: row.redirects,
     };
-    await pages.put('content', row.content);
+    // The names of the link pictures go in front, so new code can use them too.
+    await pages.put(
+      'content',
+      `{"cards":${JSON.stringify(cards)},${row.content.trimStart().slice(1)}`,
+    );
     await pages.put(`online/${tools.code}`, JSON.stringify(online));
     tools.later(tidy(tools).catch((error) => console.error('Old pages were not removed', error)));
     res.json({ number: row.number });

@@ -1,7 +1,7 @@
 import { buildSite, type Site } from '@portfolio/content';
 import { expect, test } from 'vitest';
 import { sample } from '../../content/src/sample.ts';
-import { NOT_FOUND, renderSite, type Wake } from './publish.tsx';
+import { cardsOf, NOT_FOUND, renderSite, type Wake } from './publish.tsx';
 
 const { rows, media } = sample();
 const site = (more: Partial<Site> = {}): Site => ({
@@ -77,4 +77,30 @@ test('the contact form needs the key of its spam check', () => {
   expect(make().pages['/']).not.toContain('<form');
   const ready = buildSite(rows, media, { photos: '/photos/', check: 'key' });
   expect(make(ready).pages['/']).toContain('<form');
+});
+
+test('a page without its own picture shows the one that was made for it', () => {
+  const s = site();
+  const cards = cardsOf(s);
+  const card = cards.find((c) => c.heading === 'Seed Library');
+  expect(card?.name).toMatch(/^[0-9a-f]{16}$/);
+  const options = { address: 'https://example.com', tags: '' };
+  const html = renderSite(s, { ...options, cards: cards.map((c) => c.name) }).pages;
+  expect(html['/projects/seed-library']).toContain(
+    `property="og:image" content="https://example.com/share/${card?.name}.jpg"`,
+  );
+  // One that could not be drawn is never asked for.
+  expect(renderSite(s, options).pages['/projects/seed-library']).not.toContain('/share/');
+  // Another colour is another picture, so the old one is not shown from a cache.
+  const green = cardsOf({ ...s, theme: ':root{--color-sage-light:#ffffff}' });
+  expect(green.map((c) => c.name)).not.toContain(card?.name);
+});
+
+test('the browser icon has your letters and your green', () => {
+  const html = make(site({ name: 'Omar Haddad', theme: ':root{--color-forest:#102030}' })).pages[
+    '/'
+  ];
+  const icon = decodeURIComponent(html?.match(/rel="icon" href="([^"]*)"/)?.[1] ?? '');
+  expect(icon).toContain('>OH<');
+  expect(icon).toContain('#102030');
 });

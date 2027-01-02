@@ -23,7 +23,7 @@ import { EyeOff, Pencil, Plus, RefreshCw, SearchCheck, Trash2, TriangleAlert } f
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { count, pathOf, timeText, titleOf } from '../store/names.ts';
-import { change, find, getState, newId, setAt, single, today, useStore } from '../store/store.ts';
+import { change, find, getState, itemsOf, newId, setAt, single, today, useStore } from '../store/store.ts';
 import type { Item, State } from '../store/types.ts';
 import { checkLink, isBroken } from '../ui/checkLink.ts';
 import { Editor, ItemFoot, ItemStatus, PhonePreview } from '../ui/Editor.tsx';
@@ -47,6 +47,11 @@ const nameOf = (page: PageItem, draft: Item[]) =>
     : titleOf(find(draft, page.parent_id), draft);
 const longTitle = 60;
 
+const headingFonts = {
+  'hedvig-instrument': undefined,
+  'fraunces-figtree': '"Fraunces Variable", Georgia, serif',
+  'newsreader-public': '"Newsreader Variable", Georgia, serif',
+};
 /** The title, text and picture of a page, the way the website would fill the gaps. */
 function seenOf(page: PageItem, { draft, media }: Pick<State, 'draft' | 'media'>) {
   const name = nameOf(page, draft);
@@ -58,6 +63,7 @@ function seenOf(page: PageItem, { draft, media }: Pick<State, 'draft' | 'media'>
   const hero = single(draft, 'hero')?.data;
   const picture = page.data.sharePicture?.media;
   const portrait = hero?.photo?.media;
+  const theme = itemsOf(draft, 'theme').find((t) => t.data.inUse)?.data;
   return {
     title: own.includes(site) ? own : `${own}, ${site}`,
     text: page.data.searchDescription || project?.data.summary || '',
@@ -66,6 +72,11 @@ function seenOf(page: PageItem, { draft, media }: Pick<State, 'draft' | 'media'>
     picture: media.find((m) => m.id === picture),
     portrait: media.find((m) => m.id === portrait),
     address: `${siteAddress}${addressOf(page as Item, draft)}`.replace(/\/$/, ''),
+    look: {
+      background: theme?.colours['sage-light'],
+      color: theme?.colours.ink,
+      font: theme && headingFonts[theme.fonts],
+    },
   };
 }
 type Seen = ReturnType<typeof seenOf>;
@@ -82,9 +93,17 @@ function ShareCard({ seen }: { seen: Seen }) {
     );
   }
   return (
-    <div className="@container flex aspect-[1200/630] w-full overflow-hidden bg-sage-light text-ink">
+    <div
+      className="@container flex aspect-[1200/630] w-full overflow-hidden bg-sage-light text-ink"
+      style={{ background: seen.look.background, color: seen.look.color }}
+    >
       <div className="flex min-w-0 flex-1 flex-col justify-between p-[6cqw]">
-        <span className="serif line-clamp-4 text-[6cqw] leading-[1.16]">{seen.heading}</span>
+        <span
+          className="serif line-clamp-4 text-[6cqw] leading-[1.16]"
+          style={{ fontFamily: seen.look.font }}
+        >
+          {seen.heading}
+        </span>
         <span className="text-[max(12px,3.3cqw)] leading-[1.35]">{seen.site}</span>
       </div>
       {seen.portrait && (

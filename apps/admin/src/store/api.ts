@@ -10,7 +10,7 @@ export const nameOf = (error: unknown) => (error instanceof Refusal ? error.mess
 
 export async function ask<T = unknown>(
   path: string,
-  body?: object | string,
+  body?: object | string | Blob,
   method = body === undefined ? 'GET' : 'POST',
 ): Promise<T> {
   let res: Response;
@@ -18,8 +18,15 @@ export async function ask<T = unknown>(
     res = await fetch(`/api/admin${path}`, {
       method,
       ...(body !== undefined && {
-        headers: { 'Content-Type': typeof body === 'string' ? 'text/html' : 'application/json' },
-        body: typeof body === 'string' ? body : JSON.stringify(body),
+        headers: {
+          'Content-Type':
+            body instanceof Blob
+              ? body.type
+              : typeof body === 'string'
+                ? 'text/html'
+                : 'application/json',
+        },
+        body: typeof body === 'string' || body instanceof Blob ? body : JSON.stringify(body),
       }),
       signal: AbortSignal.timeout(30_000),
     });

@@ -1,6 +1,9 @@
 import type { Site } from '@portfolio/content';
 import { renderToString } from 'react-dom/server';
+import { cardOf, cardSize } from './cards.ts';
 import { find, Page, wholeTitle } from './Page.tsx';
+
+export { type Card, cardsOf } from './cards.ts';
 
 /** What the browser needs to wake up a ready page. */
 export type Wake = { site: Site; path: string };
@@ -18,6 +21,8 @@ type Options = {
   address: string;
   /** The tags that load the styles and the browser code, as the build made them. */
   tags: string;
+  /** The link pictures that were drawn. The others show the one of the homepage. */
+  cards?: string[];
 };
 
 const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
@@ -79,8 +84,23 @@ function facts(site: Site, path: string, url: string, address: string, picture: 
   return [work];
 }
 
+/** The first letters of the name, in the colours of the theme. The file is the original look. */
+function lettersIcon(site: Site) {
+  const letters = site.name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+  const green = site.theme.match(/--color-forest:([^;}]+)/)?.[1];
+  if (letters === 'HA' && !green) return '/icon.svg';
+  const text = site.theme.match(/--color-on-dark:([^;}]+)/)?.[1] ?? '#F4F6EE';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 52"><path d="M18 0h29a5 5 0 0 1 5 5v29a18 18 0 0 1-18 18H5a5 5 0 0 1-5-5V18A18 18 0 0 1 18 0Z" fill="${green ?? '#1F4431'}"/><text x="26" y="34" font-family="Georgia, serif" font-size="23" text-anchor="middle" fill="${text}">${safe(letters)}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 /** Turns the content into ready pages. They can be read before, and without, any browser code. */
-export function renderSite(site: Site, { address, tags }: Options): Ready {
+export function renderSite(site: Site, { address, tags, cards = [] }: Options): Ready {
   const open = site.status === 'online';
   const home = site.pages.find((p) => p.path === '/');
   const listed: string[] = [];
@@ -95,7 +115,14 @@ export function renderSite(site: Site, { address, tags }: Options): Ready {
 
     const url = address + path;
     const whole = open ? wholeTitle(site, title) : title;
-    const share = source?.share ?? home?.share;
+    const card = cardOf(site, path);
+    const drawn = card &&
+      cards.includes(card.name) && {
+        ...cardSize,
+        src: `/share/${card.name}.jpg`,
+        alt: card.heading,
+      };
+    const share = source?.share ?? (drawn || home?.share);
     const picture = share ? new URL(share.src, address).href : null;
     const about = list ? facts(site, path, url, address, picture) : [];
     const meta = (name: string, content: string | number | null | undefined) =>
@@ -127,7 +154,7 @@ export function renderSite(site: Site, { address, tags }: Options): Ready {
             meta('twitter:card', picture && 'summary_large_image'),
           ]
         : []),
-      `<link rel="icon" href="${safe(site.icon ?? '/icon.svg')}">`,
+      `<link rel="icon" href="${safe(site.icon ?? lettersIcon(site))}">`,
       loads,
       about.length
         ? `<script type="application/ld+json">${json({ '@context': 'https://schema.org', '@graph': about })}</script>`

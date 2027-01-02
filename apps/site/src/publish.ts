@@ -10,7 +10,7 @@ import {
   schemas,
   unreadable,
 } from '@portfolio/content';
-import { NOT_FOUND, renderSite } from '@portfolio/site-ui/publish';
+import { cardsOf, NOT_FOUND, renderSite } from '@portfolio/site-ui/publish';
 
 /** What is online, or about to be. */
 export type Published = {
@@ -18,6 +18,8 @@ export type Published = {
   media: MediaRow[];
   resume: string | null;
   redirects: Record<string, string>;
+  /** The names of the link pictures that are ready. */
+  cards?: string[];
 };
 export type Made = {
   pages: Record<string, string>;
@@ -44,17 +46,18 @@ export function wrongIn(rows: Row[]): string[] {
   });
 }
 
+const siteOf = (content: Published, check = '') =>
+  buildSite(content.rows, content.media, { photos: '/photos/', resume: content.resume, check });
+/** What the admin has to draw before it makes the pages. */
+export const cardsIn = (content: Published) => cardsOf(siteOf(content));
+
 export function makePages(
   content: Published,
   options: { address: string; tags: string; check?: string },
 ): Made {
-  const site = buildSite(content.rows, content.media, {
-    photos: '/photos/',
-    resume: content.resume,
-    check: options.check ?? '',
-  });
+  const site = siteOf(content, options.check);
   if (site.status === 'private') throw new Error('The password page is not ready yet.');
-  const { pages, listed } = renderSite(site, options);
+  const { pages, listed } = renderSite(site, { ...options, cards: content.cards ?? [] });
   return {
     pages,
     online: {

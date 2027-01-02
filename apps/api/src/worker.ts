@@ -135,6 +135,17 @@ export default {
       return api.fetch(new Request(request, { headers }), env, ctx);
     }
     if (pathname.startsWith('/photos/')) return photo(pathname.slice(8), env.STORAGE_URL);
+    if (/^\/share\/[0-9a-f]{16}\.jpg$/.test(pathname)) {
+      const picture = await env.PAGES.get(pathname.slice(1), { type: 'stream', cacheTtl: 86400 });
+      if (!picture) return notFound();
+      return new Response(picture, {
+        headers: {
+          'Content-Type': 'image/jpeg',
+          'Cache-Control': 'public, max-age=31536000, immutable',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
     if (database && /^\/(resume|r)\//.test(pathname)) {
       const file = await resumeFor(request, makeTools(database)).catch((error) => {
         console.error('The resume could not be read', error);

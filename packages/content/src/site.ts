@@ -498,6 +498,7 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
   const pages = all('page').map((page) => ({
     path: page.use === 'not-found' ? '' : pagePath(page),
     use: page.use,
+    name: page.name,
     title: page.searchTitle || page.name,
     description: page.searchDescription,
     share: picture(page.sharePicture),

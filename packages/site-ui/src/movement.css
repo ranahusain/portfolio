@@ -26,6 +26,12 @@
   opacity: 1;
 }
 
+/* Movement is off: nothing moves, and no colour fades. */
+.site[data-move=""] :is(*, ::before, ::after) {
+  transition: none;
+  animation: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   /* The words hold still while the picture passes, and the picture rises into its place. */
   @media (width >= 1024px) {

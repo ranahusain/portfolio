@@ -1,4 +1,6 @@
+import type { Card } from '@portfolio/site-ui/publish';
 import { ask, Refusal } from './api.ts';
+import { drawCard } from './card.ts';
 import type { Item } from './types.ts';
 
 /** What the server gives to make the pages of one version. */
@@ -10,9 +12,11 @@ export type Published = {
     resume: string | null;
     redirects: Record<string, string>;
     check: string;
+    cards?: string[];
   };
 };
 type Program = {
+  cardsIn: (content: Published['content']) => Card[];
   wrongIn: (rows: Item[]) => string[];
   makePages: (
     content: Published['content'],
@@ -51,11 +55,28 @@ export async function publishAll(start: () => Promise<Published>, say: (done: nu
   const [wrong] = program.wrongIn(content.rows);
   if (wrong) throw new Error(wrong);
   say(25);
-  const { pages, online } = program.makePages(content, {
-    address: location.origin,
-    tags: made.tags,
-    check: content.check,
-  });
+  // A link picture that can't be made never stops publishing.
+  const drawn = await Promise.all(
+    program.cardsIn(content).map(async (card) => {
+      try {
+        const picture = await drawCard(card);
+        await stubborn(() => ask(`/publish/${version}/card?name=${card.name}`, picture, 'PUT'));
+        return [card.name];
+      } catch (error) {
+        console.warn('A link picture was not made', error);
+        return [];
+      }
+    }),
+  );
+  const cards = drawn.flat();
+  const { pages, online } = program.makePages(
+    { ...content, cards },
+    {
+      address: location.origin,
+      tags: made.tags,
+      check: content.check,
+    },
+  );
   const list = Object.entries(pages);
   let sent = 0;
   const next = async (): Promise<void> => {
@@ -68,7 +89,7 @@ export async function publishAll(start: () => Promise<Published>, say: (done: nu
     return next();
   };
   await Promise.all([next(), next(), next(), next()]);
-  const end = { ...online, code: made.code };
+  const end = { ...online, code: made.code, cards };
   const { number } = await stubborn(() =>
     ask<{ number: number }>(`/publish/${version}/finish`, end),
   );
