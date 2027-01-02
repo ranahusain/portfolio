@@ -98,12 +98,17 @@ export function messages(tools: Tools): Router {
     const { name, email, body, answers: all } = readAnswers(answers, rules.data.fields);
 
     let spam = false;
+    let said = '';
     if (rules.data.blockSpam) {
       // People don't see this field, so only a program fills it in.
       spam = Boolean(extra);
-      if (spam) console.warn('Spam: the hidden field was filled in');
+      if (spam) said = 'hidden field filled in';
       // When Cloudflare itself doesn't answer, a real message must not get lost.
-      if (!spam && human) spam = !(await human(String(check ?? '').slice(0, 2048)));
+      if (!spam && human) {
+        const checked = await human(String(check ?? '').slice(0, 2048));
+        spam = !checked.person;
+        said = checked.said;
+      }
     }
     const [saved] = await db(
       `with old as (delete from sign_in_attempts where at < now() - interval '1 day'),
@@ -113,9 +118,9 @@ export function messages(tools: Tools): Router {
              and at > now() - interval '1 hour') < 5
            and (select count(*) from messages where created_at > now() - interval '1 day') < 300
          returning id)
-       insert into messages (name, email, body, answers, spam)
-       select $2, $3, $4, $5::jsonb, $6 where exists (select from allowed) returning id`,
-      [placeOf(req, tools.secret), name, email, body, JSON.stringify(all), spam],
+       insert into messages (name, email, body, answers, spam, spam_check)
+       select $2, $3, $4, $5::jsonb, $6, nullif($7, '') where exists (select from allowed) returning id`,
+      [placeOf(req, tools.secret), name, email, body, JSON.stringify(all), spam, said],
     );
     if (!saved) throw new Refused(429, 'too_many');
     const after = async () => {

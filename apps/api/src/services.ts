@@ -1,11 +1,9 @@
 import type { Mail } from './admin/tools';
 
+export type Checked = { person: boolean; said: string };
 /** Asks Cloudflare Turnstile. No answer from them counts as a person, so no message gets lost. */
-export async function isHuman(answer: string, secret: string): Promise<boolean> {
-  if (!answer) {
-    console.warn('Spam: the form sent no Turnstile answer');
-    return false;
-  }
+export async function isHuman(answer: string, secret: string): Promise<Checked> {
+  if (!answer) return { person: false, said: 'no answer from the form' };
   try {
     const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST',
@@ -13,14 +11,19 @@ export async function isHuman(answer: string, secret: string): Promise<boolean> 
       body: JSON.stringify({ secret, response: answer }),
       signal: AbortSignal.timeout(8000),
     });
-    const said = (await res.json()) as { success?: boolean; 'error-codes'?: string[] };
-    const ours = said['error-codes']?.some((c) => /secret|internal/.test(c));
-    if (ours) console.error('Turnstile could not check', said['error-codes']);
-    else if (!said.success) console.warn('Spam: Turnstile said no', said['error-codes']);
-    return Boolean(said.success || ours);
+    const { success, 'error-codes': codes = [] } = (await res.json()) as {
+      success?: boolean;
+      'error-codes'?: string[];
+    };
+    if (success) return { person: true, said: 'person' };
+    const said = codes.join(', ') || `status ${res.status}`;
+    // Then our own key or Cloudflare is the problem, and not the visitor.
+    const ours = codes.some((c) => /secret|internal/.test(c));
+    if (ours) console.error('Turnstile could not check', said);
+    return { person: ours, said };
   } catch (error) {
     console.error('Turnstile did not answer', error);
-    return true;
+    return { person: true, said: 'Turnstile did not answer' };
   }
 }
 

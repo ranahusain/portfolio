@@ -23,7 +23,7 @@ export type Tools = {
   /** Opens a public web address and gives the number it answers with, such as 404. */
   visit: (address: string) => Promise<number>;
   /** Asks Cloudflare Turnstile if a person sent the form. Without it nothing is checked. */
-  human?: (answer: string) => Promise<boolean>;
+  human?: (answer: string) => Promise<{ person: boolean; said: string }>;
   /** Sends one email to you. Without it there are no alerts. */
   mail?: (mail: Mail) => Promise<void>;
   /** The public key of Turnstile. Without it the contact form is not shown. */

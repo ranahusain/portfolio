@@ -69,7 +69,7 @@ const tools: Tools = {
     if (address.includes('quiet')) throw new Error('no answer');
     return Number(/\d{3}/.exec(address)?.[0] ?? 200);
   },
-  human: async (given) => given === 'person',
+  human: async (given) => ({ person: given === 'person', said: given }),
   mail: async (mail) => {
     if (mailDown) throw new Error('no mail');
     mails.push(mail);
@@ -658,6 +658,10 @@ describe('messages', () => {
       true,
     ]);
     expect(mails).toEqual([]);
+    expect(await tools.db('select spam_check from messages order by spam_check')).toEqual([
+      { spam_check: 'hidden field filled in' },
+      { spam_check: 'robot' },
+    ]);
   });
 
   it('sends no email when you turned that off, and checks nothing when that is off', async () => {
