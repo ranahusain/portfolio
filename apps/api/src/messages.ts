@@ -101,6 +101,7 @@ export function messages(tools: Tools): Router {
     if (rules.data.blockSpam) {
       // People don't see this field, so only a program fills it in.
       spam = Boolean(extra);
+      if (spam) console.warn('Spam: the hidden field was filled in');
       // When Cloudflare itself doesn't answer, a real message must not get lost.
       if (!spam && human) spam = !(await human(String(check ?? '').slice(0, 2048)));
     }

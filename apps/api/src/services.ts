@@ -2,7 +2,10 @@ import type { Mail } from './admin/tools';
 
 /** Asks Cloudflare Turnstile. No answer from them counts as a person, so no message gets lost. */
 export async function isHuman(answer: string, secret: string): Promise<boolean> {
-  if (!answer) return false;
+  if (!answer) {
+    console.warn('Spam: the form sent no Turnstile answer');
+    return false;
+  }
   try {
     const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST',
@@ -13,6 +16,7 @@ export async function isHuman(answer: string, secret: string): Promise<boolean> 
     const said = (await res.json()) as { success?: boolean; 'error-codes'?: string[] };
     const ours = said['error-codes']?.some((c) => /secret|internal/.test(c));
     if (ours) console.error('Turnstile could not check', said['error-codes']);
+    else if (!said.success) console.warn('Spam: Turnstile said no', said['error-codes']);
     return Boolean(said.success || ours);
   } catch (error) {
     console.error('Turnstile did not answer', error);
