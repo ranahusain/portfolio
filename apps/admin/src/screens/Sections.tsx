@@ -11,6 +11,7 @@ import {
   Row,
   Segments,
   SortList,
+  TextButton,
   TextField,
   usePhone,
   useToast,
@@ -557,7 +558,11 @@ export function Sections() {
       >
         <div className="flex items-center justify-between">
           <Saved />
-          {mine.length > 0 && <span className="status">{count(mine.length, 'change')}</span>}
+          {mine.length > 0 && (
+            <TextButton onClick={() => go('/publish')}>
+              Review {count(mine.length, 'change')}
+            </TextButton>
+          )}
         </div>
         {warning}
         {all.length ? list : empty}

@@ -13,6 +13,7 @@ import {
   Segments,
   SelectField,
   SortList,
+  TextButton,
   TextField,
   Toggle,
   usePhone,
@@ -52,7 +53,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { linkText, titleOf } from '../store/names.ts';
+import { count, linkText, titleOf } from '../store/names.ts';
 import {
   add,
   change,
@@ -62,6 +63,7 @@ import {
   itemsOf,
   setItem,
   undo,
+  useChanges,
   useStore,
 } from '../store/store.ts';
 import type { Item } from '../store/types.ts';
@@ -530,6 +532,7 @@ export function CaseStudy() {
   const { draft, prefs } = useStore();
   const { id, block: blockAt } = useParams();
   const phone = usePhone();
+  const waiting = useChanges().length;
   const go = useNavigate();
   const toast = useToast();
   const [device, setDevice] = useState<Device>('computer');
@@ -799,6 +802,11 @@ export function CaseStudy() {
           <span className="small">Case study. {time}</span>
           <Saved />
         </div>
+        {waiting > 0 && (
+          <TextButton className="self-start" onClick={() => go('/publish')}>
+            Review {count(waiting, 'change')}
+          </TextButton>
+        )}
         {story}
         {blocks.length ? list : empty}
         {boxes}

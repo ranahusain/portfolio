@@ -193,8 +193,7 @@ export default {
     });
   },
 
-  /** The timer in wrangler.jsonc. The second time each night is for when the first one failed. */
-  /** Every 5 minutes. */
+  /** The timer in wrangler.jsonc, every 5 minutes. */
   async scheduled({ scheduledTime }) {
     if (database) await tick(makeTools(database), new Date(scheduledTime));
   },

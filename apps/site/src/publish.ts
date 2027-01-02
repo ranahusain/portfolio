@@ -66,7 +66,7 @@ export function makePages(
   const site = siteOf(content, options.check);
   const locked = site.status === 'private';
   if (locked && !content.lock?.ready) {
-    throw new Error('Choose a password for visitors in Settings first.');
+    throw new Error('Choose a password for visitors in Settings first');
   }
   const { pages, listed } = renderSite(site, {
     ...options,
