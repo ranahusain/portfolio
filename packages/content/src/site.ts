@@ -205,7 +205,7 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
     .map((a) => {
       const inside = all('photo').filter((p) => p.parent === a.id);
       const slots = shownSlots(inside.map(slot));
-      const cover = slot(get('photo', a.cover) ?? inside[0]);
+      const cover = slot(inside.find((p) => p.id === a.cover?.item) ?? inside[0]);
       const date = a.date
         ? dateText({ year: Number(a.date.slice(0, 4)), month: Number(a.date.slice(5, 7)) })
         : '';

@@ -13,6 +13,7 @@ import {
   edit,
   getState,
   itemsOf,
+  movePhotos,
   needed,
   order,
   putBack,
@@ -186,4 +187,16 @@ test('the cover of a copied album is its own photo', () => {
   expect(getState().draft.find((i) => i.id === made)?.data).toMatchObject({
     cover: { item: inside?.id },
   });
+});
+
+test('photos that move keep their order, and the old album gets another cover', () => {
+  const from = add('album', { name: 'A' }, { slug: 'a1' });
+  const to = add('album', { name: 'B' }, { slug: 'b1' });
+  const file = { media: '00000000-0000-4000-8000-000000009999' };
+  const photo = (album: string) => add('photo', { file }, { parent_id: album });
+  const [one, two, there] = [photo(from), photo(from), photo(to)] as const;
+  edit<'album'>(from, (d) => ({ ...d, cover: { item: two } }));
+  movePhotos([two, one], to);
+  expect(itemsOf(getState().draft, 'photo', to).map((p) => p.id)).toEqual([there, one, two]);
+  expect(getState().draft.find((i) => i.id === from)?.data).toMatchObject({ cover: null });
 });

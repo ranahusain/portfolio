@@ -23,13 +23,17 @@ import {
   usePhone,
   useToast,
 } from '@portfolio/admin-ui';
+import { collageRows } from '@portfolio/content';
 import {
+  ArrowLeft,
+  ArrowRight,
   Camera,
   Check,
   ChevronLeft,
   ChevronRight,
   Crosshair,
   Eye,
+  EyeOff,
   FolderInput,
   Image as ImageIcon,
   Images,
@@ -40,18 +44,19 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { type CSSProperties, type ReactNode, useState } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { count, slugFrom } from '../store/names.ts';
 import {
   add,
-  change,
   find,
   freeSlug,
   getState,
   itemsOf,
+  movePhotos,
   order,
   setItem,
+  undo,
   useStore,
 } from '../store/store.ts';
 import type { Item, Media } from '../store/types.ts';
@@ -85,8 +90,9 @@ const typeName = Object.fromEntries(albumTypes);
 
 const usePhotos = () => {
   const { draft, media } = useStore();
-  const photos = itemsOf(draft, 'photo');
-  const fileOf = (p: Photo | undefined) => media.find((m) => m.id === p?.data.file.media);
+  const photos = useMemo(() => itemsOf(draft, 'photo'), [draft]);
+  const files = useMemo(() => new Map(media.map((m) => [m.id, m])), [media]);
+  const fileOf = (p: Photo | undefined) => files.get(p?.data.file.media ?? '');
   return { draft, media, photos, fileOf };
 };
 
@@ -326,19 +332,21 @@ function Tile({
     <div
       ref={place?.box.ref}
       style={place?.box.style}
-      className={`relative min-w-0 ${place?.box.dragging ? 'z-10 opacity-80' : ''} ${photo.hidden ? 'opacity-50' : ''}`}
+      className={`relative min-w-0 ${place?.box.dragging ? 'z-10 opacity-80' : ''} ${photo.hidden ? 'opacity-70' : ''}`}
     >
       <button
         type="button"
         aria-label={name}
         aria-pressed={picked ?? on}
         className="block w-full rounded-[10px] bg-sage-light aria-pressed:shadow-[0_0_0_3px_#2c6bb3]"
-        style={{ height, ...(file && photoLook(file)) }}
+        style={{ height }}
         onClick={onOpen}
-      />
-      {file && !file.description && (
+      >
+        {file && <Thumb file={file} />}
+      </button>
+      {(photo.hidden || (file && !file.description)) && (
         <span className="pointer-events-none absolute bottom-2 left-2 max-w-[calc(100%-16px)]">
-          <Status is="problem">No description</Status>
+          {photo.hidden ? <Status is="hidden" /> : <Status is="problem">No description</Status>}
         </span>
       )}
       {picked && (
@@ -355,17 +363,46 @@ function Tile({
   );
 }
 
+/** Loads only when it is almost in view, so 200 photos stay quick. */
+const Thumb = ({ file }: { file: Media }) => (
+  <img
+    src={smallOf(file)}
+    alt=""
+    loading="lazy"
+    decoding="async"
+    draggable={false}
+    className="block size-full rounded-[inherit] object-cover"
+    style={{ objectPosition: `${file.focus_x * 100}% ${file.focus_y * 100}%` }}
+  />
+);
+
 const page = 30;
 function AllPhotos() {
   const { photos, fileOf, media } = usePhotos();
   const go = useNavigate();
-  const [silent, setSilent] = useState(false);
   const [most, setMost] = useState(page);
+  const end = useRef<HTMLDivElement>(null);
   const [month, setMonth] = useState('all');
   const monthOf = (p: Photo) => fileOf(p)?.added.slice(0, 7) ?? '';
   const months = [...new Set(photos.map(monthOf))].filter(Boolean).sort().reverse();
-  const none = photos.filter((p) => !fileOf(p)?.description);
-  const shown = (silent ? none : photos).filter((p) => month === 'all' || monthOf(p) === month);
+  const none = photos.filter((p) => fileOf(p)?.description === '');
+  const added = (p: Photo) => fileOf(p)?.added ?? '';
+  const shown = photos
+    .filter((p) => month === 'all' || monthOf(p) === month)
+    .sort((a, b) => added(b).localeCompare(added(a)));
+  const left = shown.length > most;
+  // Starts again after each part, in case the end is still in view.
+  useEffect(() => {
+    const here = end.current;
+    if (!here || !left) return;
+    const watch = new IntersectionObserver(
+      (seen) => seen.some((s) => s.isIntersecting) && setMost(most + page),
+      { rootMargin: '600px' },
+    );
+    watch.observe(here);
+    return () => watch.disconnect();
+  }, [left, most]);
+  const [first] = none;
   if (!photos.length) {
     return (
       <Empty
@@ -381,18 +418,19 @@ function AllPhotos() {
   }
   return (
     <>
-      {none.length > 0 && !silent && (
-        <Notice is="warning" action="Describe them one by one" onAction={() => setSilent(true)}>
+      {first && (
+        <Notice
+          is="warning"
+          action={none.length === 1 ? 'Describe it' : 'Describe them one by one'}
+          onAction={() => go(`/gallery/${first.parent_id}/${first.id}?describe=1`)}
+        >
           {count(none.length, 'photo has', 'photos have')} no description. People who use a screen
           reader will miss {none.length === 1 ? 'it' : 'them'}.
         </Notice>
       )}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="font-medium">
-          {silent ? `No description, ${none.length}` : `All photos, ${photos.length}`}
-        </span>
+        <span className="font-medium">All photos, {photos.length}</span>
         <div className="flex items-center gap-2">
-          {silent && <TextButton onClick={() => setSilent(false)}>Show all photos</TextButton>}
           {months.length > 1 && (
             <SelectField
               label="Month they were added"
@@ -427,10 +465,10 @@ function AllPhotos() {
           />
         ))}
       </div>
-      {shown.length > most && (
-        <div className="flex flex-wrap items-center gap-3">
+      {left && (
+        <div ref={end} className="flex flex-wrap items-center gap-3">
           <span className="small">
-            Showing {most} of {shown.length}, so the page stays quick.
+            Showing {most} of {shown.length}. More load as you scroll.
           </span>
           <Button onClick={() => setMost(most + page)}>Show more</Button>
         </div>
@@ -440,8 +478,17 @@ function AllPhotos() {
 }
 
 function PhotoForm({ photo }: { photo: Photo }) {
-  const { draft, fileOf } = usePhotos();
+  const { draft, photos, fileOf } = usePhotos();
   const act = useActions();
+  const go = useNavigate();
+  const toast = useToast();
+  const beside = photos.filter((p) => p.parent_id === photo.parent_id).map((p) => p.id);
+  const at = beside.indexOf(photo.id);
+  const move = (by: number) => {
+    const ids = beside.filter((id) => id !== photo.id);
+    ids.splice(at + by, 0, photo.id);
+    order(ids);
+  };
   const [focus, setFocus] = useState(false);
   const file = fileOf(photo);
   const album = find(draft, photo.parent_id) as unknown as Album | undefined;
@@ -467,13 +514,40 @@ function PhotoForm({ photo }: { photo: Photo }) {
       <SelectField
         label="Album"
         value={photo.parent_id ?? ''}
-        choices={itemsOf(draft, 'album').map((a) => [a.id, a.data.name] as const)}
-        onChange={(id: string) => setItem(photo.id, { parent_id: id })}
+        choices={itemsOf(draft, 'album').map(
+          (a) => [a.id, a.data.name || 'Album without a name'] as const,
+        )}
+        onChange={(id: string) => {
+          movePhotos([photo.id], id);
+          go(`/gallery/${id}/${photo.id}`, { replace: true });
+          toast({ text: 'Photo moved to the other album' });
+        }}
+      />
+      <Toggle
+        label="Show this photo"
+        hint="Hidden photos also leave the homepage."
+        on={!photo.hidden}
+        onChange={(on) => setItem(photo.id, { hidden: !on })}
       />
       <div className="flex flex-wrap gap-2">
         <Button icon={Crosshair} disabled={!file} onClick={() => setFocus(true)}>
           Focus point
         </Button>
+        {beside.length > 1 && (
+          <>
+            <Button look="quiet" icon={ArrowLeft} disabled={at < 1} onClick={() => move(-1)}>
+              Move earlier
+            </Button>
+            <Button
+              look="quiet"
+              icon={ArrowRight}
+              disabled={at > beside.length - 2}
+              onClick={() => move(1)}
+            >
+              Move later
+            </Button>
+          </>
+        )}
         <Button
           look="quiet"
           disabled={cover || !album}
@@ -531,6 +605,7 @@ function AlbumForm({ album }: { album: Album }) {
       />
       <Toggle
         label="Show this album"
+        hint="Photos you chose for the homepage stay there."
         on={!album.hidden}
         onChange={(on) => setItem(album.id, { hidden: !on })}
       />
@@ -551,8 +626,14 @@ function AlbumScreen({ album, photo }: { album: Album; photo: Photo | undefined 
   const inside = photos.filter((p) => p.parent_id === album.id);
   const name = album.data.name || 'Album without a name';
   const at = photo ? inside.findIndex((p) => p.id === photo.id) : -1;
-  const next = inside[at + 1];
-  const open = (p: Photo) => go(`/gallery/${album.id}/${p.id}`);
+  // From "Describe them one by one", the next photo is the next one without words.
+  const describing = useSearchParams()[0].has('describe');
+  const silent = photos.filter((p) => fileOf(p)?.description === '' && p.id !== photo?.id);
+  const left = silent.length + (fileOf(photo)?.description ? 0 : 1);
+  const next = describing ? silent[0] : inside[at + 1];
+  const open = (p: Photo) =>
+    go(`/gallery/${p.parent_id}/${p.id}${describing ? '?describe=1' : ''}`);
+  const back = describing ? '/gallery?tab=photos' : `/gallery/${album.id}`;
   const site = { path: `/gallery/${album.slug}` };
 
   if (shown === 'upload') {
@@ -568,8 +649,12 @@ function AlbumScreen({ album, photo }: { album: Album; photo: Photo | undefined 
       <Screen
         title="Photo"
         phone={{
-          title: `Photo ${at + 1} of ${inside.length}`,
-          back: `/gallery/${album.id}`,
+          title: describing
+            ? left
+              ? `${count(left, 'photo')} to describe`
+              : 'All photos have words'
+            : `Photo ${at + 1} of ${inside.length}`,
+          back,
           tab: false,
           right: (
             <IconButton
@@ -583,7 +668,7 @@ function AlbumScreen({ album, photo }: { album: Album; photo: Photo | undefined 
               <Button disabled={!next} onClick={() => next && open(next)}>
                 Next photo
               </Button>
-              <Button look="main" onClick={() => go(`/gallery/${album.id}`)}>
+              <Button look="main" onClick={() => go(back)}>
                 Done
               </Button>
             </>
@@ -607,6 +692,7 @@ function AlbumScreen({ album, photo }: { album: Album; photo: Photo | undefined 
     );
   }
 
+  const chosen = inside.filter((p) => picked?.includes(p.id));
   const several = picked && (
     <div className="card flex-row flex-wrap items-center gap-2" role="status">
       <span className="flex-1 font-medium">{count(picked.length, 'photo')} chosen</span>
@@ -618,21 +704,33 @@ function AlbumScreen({ album, photo }: { album: Album; photo: Photo | undefined 
         empty="Move to another album"
         choices={itemsOf(draft, 'album')
           .filter((a) => a.id !== album.id)
-          .map((a) => [a.id, a.data.name] as const)}
+          .map((a) => [a.id, a.data.name || 'Album without a name'] as const)}
         onChange={(to: string) => {
-          const ids = new Set(picked);
-          change({
-            draft: getState().draft.map((i) => (ids.has(i.id) ? { ...i, parent_id: to } : i)),
+          if (!picked.length) return;
+          movePhotos(picked, to);
+          toast({
+            text: `${count(picked.length, 'photo')} moved`,
+            action: 'Undo',
+            onAction: undo,
           });
-          toast({ text: `${count(ids.size, 'photo')} moved` });
           setPicked(null);
         }}
       />
       <Button
+        icon={chosen.every((p) => p.hidden) && chosen.length ? Eye : EyeOff}
+        disabled={!chosen.length}
+        onClick={() => {
+          act.hide(chosen as Item[], !chosen.every((p) => p.hidden));
+          setPicked(null);
+        }}
+      >
+        {chosen.every((p) => p.hidden) && chosen.length ? 'Show' : 'Hide'}
+      </Button>
+      <Button
         icon={Trash2}
         disabled={!picked.length}
         onClick={() => {
-          act.remove(inside.filter((p) => picked.includes(p.id)) as Item[]);
+          act.remove(chosen as Item[]);
           setPicked(null);
         }}
       >
@@ -807,17 +905,37 @@ function AlbumScreen({ album, photo }: { album: Album; photo: Photo | undefined 
 const spans: Record<number, string[]> = {
   8: ['1/1/3/4', '1/4/2/7', '2/4/3/6', '2/6/3/7', '3/1/5/3', '3/3/4/4', '4/3/5/4', '3/4/5/7'],
 };
-const placeOf = (n: number, i: number): CSSProperties =>
-  n === 8
-    ? { gridArea: spans[8]?.[i] }
-    : {
-        gridColumn: `span ${i === 0 ? 7 : i === 1 ? 5 : 4}`,
-        aspectRatio: i < 2 ? undefined : '4/3',
-      };
-const sheet = (n: number, gap: number, row: string): CSSProperties =>
-  n === 8
-    ? { display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gridAutoRows: row, gap }
-    : { display: 'grid', gridTemplateColumns: 'repeat(12, 1fr)', gridAutoRows: row, gap };
+/** The places of a collage in the arrangement of the website. */
+function Sheet({
+  count: n,
+  gap,
+  row,
+  children,
+}: {
+  count: number;
+  gap: number;
+  /** How high a row is. The first one is higher. */
+  row: number;
+  children: (i: number, style: CSSProperties) => ReactNode;
+}) {
+  if (n === 8) {
+    const style = { gridTemplateColumns: 'repeat(6, 1fr)', gridAutoRows: row * 0.75, gap };
+    return (
+      <span className="grid w-full" style={style}>
+        {spans[8]?.map((gridArea, i) => children(i, { gridArea }))}
+      </span>
+    );
+  }
+  return (
+    <span className="flex w-full flex-col" style={{ gap }}>
+      {collageRows(n).map((places, r) => (
+        <span key={places[0]?.at} className="flex" style={{ gap, height: r ? row : row * 1.4 }}>
+          {places.map(({ at, wide }) => children(at, { flex: `${wide} 1 0`, minWidth: 0 }))}
+        </span>
+      ))}
+    </span>
+  );
+}
 const tints = ['sage', 'stone', 'sage-light', 'mist', 'stone', 'sage-light', 'sage', 'pollen'];
 
 function Homepage({ section }: { section: Item<'section'> }) {
@@ -826,6 +944,8 @@ function Homepage({ section }: { section: Item<'section'> }) {
   const go = useNavigate();
   const [at, setAt] = useState(0);
   const [all, setAll] = useState(false);
+  // On a phone the photos open over the collage.
+  const [choosing, setChoosing] = useState(false);
   const b = bind(section as Item);
   if (section.data.type !== 'gallery') return null;
   const { collage, photos: chosen } = section.data;
@@ -838,14 +958,16 @@ function Homepage({ section }: { section: Item<'section'> }) {
       ),
     );
   const now = photos.find((p) => p.id === slots[at]?.item);
+  const added = (p: Photo) => fileOf(p)?.added ?? '';
+  const newest = photos.filter((p) => !p.hidden).sort((x, y) => added(y).localeCompare(added(x)));
   const pick = (
-    <Panel title={`Space ${at + 1}`}>
+    <>
       <p className="-mt-2">
         {phone ? 'Choose a photo for this space.' : 'Drag a photo here, or choose one below.'}
       </p>
-      {photos.length ? (
+      {newest.length ? (
         <div className="grid grid-cols-3 gap-2">
-          {(all ? photos : photos.slice(0, 9)).map((p) => {
+          {(all ? newest : newest.slice(0, 9)).map((p) => {
             const file = fileOf(p);
             return (
               <button
@@ -855,10 +977,14 @@ function Homepage({ section }: { section: Item<'section'> }) {
                 aria-pressed={p.id === now?.id}
                 aria-label={p.data.caption || file?.description || 'Photo'}
                 className="h-[84px] rounded-[10px] bg-sage-light aria-pressed:shadow-[0_0_0_3px_#2c6bb3]"
-                style={file && photoLook(file)}
                 onDragStart={(e) => e.dataTransfer.setData('text/plain', p.id)}
-                onClick={() => put(at, p.id)}
-              />
+                onClick={() => {
+                  put(at, p.id);
+                  setChoosing(false);
+                }}
+              >
+                {file && <Thumb file={file} />}
+              </button>
             );
           })}
         </div>
@@ -868,12 +994,21 @@ function Homepage({ section }: { section: Item<'section'> }) {
         </Notice>
       )}
       <div className="flex flex-wrap gap-4">
-        {photos.length > 9 && !all && (
+        {newest.length > 9 && !all && (
           <TextButton onClick={() => setAll(true)}>See all photos</TextButton>
         )}
-        {slots[at] && <TextButton onClick={() => put(at, null)}>Leave this space empty</TextButton>}
+        {slots[at] && (
+          <TextButton
+            onClick={() => {
+              put(at, null);
+              setChoosing(false);
+            }}
+          >
+            Leave this space empty
+          </TextButton>
+        )}
       </div>
-    </Panel>
+    </>
   );
   return (
     <div className="flex items-start gap-6 max-lg:flex-col max-lg:items-stretch">
@@ -895,21 +1030,15 @@ function Homepage({ section }: { section: Item<'section'> }) {
                   setAt(Math.min(at, n - 1));
                 }}
               >
-                <span
-                  className="w-full"
-                  style={sheet(n, 3, n === 8 ? '17px' : 'minmax(20px, auto)')}
-                >
-                  {Array.from({ length: n }, (_, i) => (
+                <Sheet count={n} gap={3} row={22}>
+                  {(i, style) => (
                     <span
                       key={i}
                       className="rounded-[7px_2px]"
-                      style={{
-                        ...placeOf(n, i),
-                        background: `var(--color-${tints[i % 8]})`,
-                      }}
+                      style={{ ...style, background: `var(--color-${tints[i % 8]})` }}
                     />
-                  ))}
-                </span>
+                  )}
+                </Sheet>
                 <span className="mt-auto text-sm font-medium">{n} photos</span>
               </button>
             ))}
@@ -917,15 +1046,9 @@ function Homepage({ section }: { section: Item<'section'> }) {
         </Group>
         {phone && <span className="small">Tap a space to choose its photo.</span>}
         <div className={phone ? '' : 'panel'}>
-          <div
-            style={sheet(
-              collage,
-              phone ? 10 : 14,
-              collage === 8 ? (phone ? '74px' : '128px') : 'minmax(90px, auto)',
-            )}
-          >
-            {slots.map((s, i) => {
-              const photo = photos.find((p) => p.id === s?.item);
+          <Sheet count={collage} gap={phone ? 8 : 14} row={phone ? 96 : 170}>
+            {(i, style) => {
+              const photo = photos.find((p) => p.id === slots[i]?.item);
               const file = fileOf(photo);
               return (
                 <button
@@ -935,8 +1058,7 @@ function Homepage({ section }: { section: Item<'section'> }) {
                   aria-label={`Space ${i + 1}, ${photo ? photo.data.caption || 'with a photo' : 'empty'}`}
                   className="small flex items-center justify-center rounded-[24px_6px] text-forest aria-pressed:shadow-[0_0_0_3px_#2c6bb3]"
                   style={{
-                    ...placeOf(collage, i),
-                    ...(!phone && i < 2 && collage !== 8 && { minHeight: 200 }),
+                    ...style,
                     background: `var(--color-${tints[i % 8]})`,
                     ...(file && photoLook(file)),
                   }}
@@ -947,20 +1069,29 @@ function Homepage({ section }: { section: Item<'section'> }) {
                     if (photos.some((p) => p.id === id)) put(i, id);
                     setAt(i);
                   }}
-                  onClick={() => setAt(i)}
+                  onClick={() => {
+                    setAt(i);
+                    setChoosing(true);
+                  }}
                 >
-                  {!file && `Space ${i + 1}`}
+                  {!file && (phone ? i + 1 : `Space ${i + 1}`)}
                 </button>
               );
-            })}
-          </div>
+            }}
+          </Sheet>
         </div>
         <Notice>
           Visitors only see the spaces with a photo. With none, this part shows only its text.
         </Notice>
       </div>
       <div className="flex flex-col gap-4 lg:w-[380px]">
-        {pick}
+        {!phone && <Panel title={`Space ${at + 1}`}>{pick}</Panel>}
+        {phone && choosing && (
+          <Overlay as="sheet" name={`Space ${at + 1}`} onClose={() => setChoosing(false)}>
+            <h2 className="dialog-title">Space {at + 1}</h2>
+            {pick}
+          </Overlay>
+        )}
         <Panel title="Text">
           <TextField {...b.text('heading', 'Heading')} long height={70} />
           <TextField {...b.text('intro', 'Intro')} long height={92} />

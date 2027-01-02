@@ -720,6 +720,27 @@ export function order(ids: string[]) {
   });
 }
 
+/** Puts photos at the end of another album, in the order they had. */
+export function movePhotos(ids: string[], album: string) {
+  const chosen = new Set(ids);
+  const moving = itemsOf(state.draft, 'photo').filter(
+    (p) => chosen.has(p.id) && p.parent_id !== album,
+  );
+  const last = itemsOf(state.draft, 'photo', album).at(-1)?.position ?? 0;
+  const to = new Map(moving.map((p, n) => [p.id, last + n + 1]));
+  change({
+    draft: state.draft.map((i) => {
+      const position = to.get(i.id);
+      if (position !== undefined) return { ...i, parent_id: album, position };
+      // The old album needs another cover.
+      if (i.kind === 'album' && to.has((i as unknown as Item<'album'>).data.cover?.item ?? '')) {
+        return { ...i, data: { ...i.data, cover: null } } as Item;
+      }
+      return i;
+    }),
+  });
+}
+
 /* What is not published yet ----------------------------------------------- */
 
 export type Change = {

@@ -1,4 +1,4 @@
-import type { Picture, SiteAlbum, Slot } from '@portfolio/content';
+import { collageRows, type Picture, type SiteAlbum, type Slot } from '@portfolio/content';
 import { type KeyboardEvent, type MouseEvent, type TouchEvent, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Anchor, Photo } from './parts.tsx';
@@ -167,7 +167,7 @@ export function useViewer(slots: Slot[]) {
   return { place, button, viewer };
 }
 
-/** With 8 photos it is the arrangement from the design. Other numbers make rows. */
+/** With 8 photos it is the arrangement from the design. Other numbers make full rows. */
 export function Collage({ slots }: { slots: Slot[] }) {
   const { place, viewer } = useViewer(slots);
   if (!slots.length) return null;
@@ -175,7 +175,20 @@ export function Collage({ slots }: { slots: Slot[] }) {
   if (slots.length !== 8) {
     return (
       <div className="collage collage-rows">
-        {places}
+        {collageRows(slots.length).map((row) => (
+          <div key={row[0]?.at} className="collage-row">
+            {row.map(({ at, wide }) => (
+              <div
+                key={at}
+                // On a phone this one would be alone in the last row.
+                className={`collage-cell ${at === slots.length - 1 && at % 2 ? 'collage-last' : ''}`}
+                style={{ flexGrow: wide }}
+              >
+                {places[at]}
+              </div>
+            ))}
+          </div>
+        ))}
         {viewer}
       </div>
     );
