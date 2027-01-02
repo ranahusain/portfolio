@@ -23,7 +23,17 @@ import { EyeOff, Pencil, Plus, RefreshCw, SearchCheck, Trash2, TriangleAlert } f
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { count, pathOf, timeText, titleOf } from '../store/names.ts';
-import { change, find, getState, itemsOf, newId, setAt, single, today, useStore } from '../store/store.ts';
+import {
+  change,
+  find,
+  getState,
+  itemsOf,
+  newId,
+  setAt,
+  single,
+  today,
+  useStore,
+} from '../store/store.ts';
 import type { Item, State } from '../store/types.ts';
 import { checkLink, isBroken } from '../ui/checkLink.ts';
 import { Editor, ItemFoot, ItemStatus, PhonePreview } from '../ui/Editor.tsx';
