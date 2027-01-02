@@ -26,7 +26,6 @@ import {
   Image,
   LoaderCircle,
   Mail,
-  RefreshCw,
   Trash2,
   Undo2,
   Upload,
@@ -36,16 +35,21 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { makeFile, readFile } from '../store/backupFile.ts';
 import { agoText, count, dayText, pathOf, placeOf, timeText } from '../store/names.ts';
 import {
+  backupNow,
   change,
   getState,
+  type Inside,
   itemsOf,
+  lostPictures,
   makeBackup,
+  openBackup,
   putBack,
   restore,
+  stillNeeded,
   today,
   useStore,
 } from '../store/store.ts';
-import type { Backup, Item, Media, Trashed } from '../store/types.ts';
+import type { Backup, Item, Trashed } from '../store/types.ts';
 import { UploadButton, useSure } from '../ui/fields.tsx';
 import { Screen } from '../ui/Layout.tsx';
 import { useTab } from '../ui/useTab.ts';
@@ -77,7 +81,8 @@ const shows = {
 type Show = keyof typeof shows;
 
 function InTrash() {
-  const { trash, media } = useStore();
+  const store = useStore();
+  const { trash, media } = store;
   const phone = usePhone();
   const go = useNavigate();
   const toast = useToast();
@@ -116,15 +121,27 @@ function InTrash() {
         ),
     });
   };
-  const askFor = (t: Trashed) =>
+  const askFor = (t: Trashed) => {
+    const needed = stillNeeded(t, getState());
+    if (needed === 'online') {
+      return ask({
+        title: `“${t.name}” is still on your website`,
+        text: 'Visitors see it until you publish. After that, you can delete it forever here.',
+        yes: 'Review and publish',
+        act: () => go('/publish'),
+      });
+    }
     ask({
       title: `Delete “${t.name}” forever?`,
-      text: t.items
-        ? 'It can’t be brought back from the trash. It may still be in backups made before it was deleted, for up to 30 days.'
-        : 'It can’t be brought back. Backups don’t include it.',
+      text: t.media
+        ? `It can’t be brought back, and backups don’t include the picture itself.${needed ? ' Something else still uses it, and would lose its picture.' : ''}`
+        : t.resume
+          ? 'It can’t be brought back. Backups don’t include the file.'
+          : 'It can’t be brought back from the trash. It stays in backups made before it was deleted, for up to 30 days.',
       yes: 'Delete forever',
       act: () => forget([t.id]),
     });
+  };
   const thumb = (t: Trashed) => {
     const photo = (t.items?.[0] as Item<'photo'> | undefined)?.data.file?.media;
     const file = t.media ?? (photo ? media.find((m) => m.id === photo) : undefined);
@@ -144,14 +161,27 @@ function InTrash() {
       look="delete"
       icon={Trash2}
       wide={phone}
-      onClick={() =>
+      onClick={() => {
+        const online = trash.filter((t) => stillNeeded(t, store) === 'online');
+        const gone = trash.filter((t) => !online.includes(t)).map((t) => t.id);
+        const stay = online.length
+          ? `${count(online.length, 'thing stays', 'things stay')}, because visitors still see ${online.length === 1 ? 'it' : 'them'} until you publish.`
+          : '';
+        if (!gone.length) {
+          return ask({
+            title: 'Nothing can be deleted yet',
+            text: stay,
+            yes: 'Review and publish',
+            act: () => go('/publish'),
+          });
+        }
         ask({
           title: 'Empty the trash?',
-          text: `${count(trash.length, 'thing is', 'things are')} deleted forever.`,
+          text: `${count(gone.length, 'thing is', 'things are')} deleted forever. ${stay}`,
           yes: 'Empty the trash',
-          act: () => change({ trash: [] }),
-        })
-      }
+          act: () => forget(gone),
+        });
+      }}
     >
       Empty the trash
     </Button>
@@ -233,7 +263,7 @@ function InTrash() {
 
 /* Backups ------------------------------------------------------------------ */
 
-type Ready = { name: string; items: Item[]; media?: Media[] };
+type Ready = Inside & { name: string };
 const kinds: [Kind, string][] = [
   ['project', 'Projects'],
   ['role', 'Roles'],
@@ -247,13 +277,15 @@ function RestoreDialog({ from, onClose }: { from: Ready; onClose: () => void }) 
   const { draft } = useStore();
   const toast = useToast();
   const go = useNavigate();
+  const [busy, setBusy] = useState(false);
   const title = `Restore the backup from ${from.name}?`;
+  const lost = lostPictures(from.items, from.media);
   return (
     <Overlay name={title} width={540} onClose={onClose}>
       <h2 className="dialog-title">{title}</h2>
       <p>
-        This is what will change in your draft. We save a backup of today’s draft first. Visitors
-        see nothing new until you publish.
+        This is what will change in your draft. We save a backup of today’s draft first. What the
+        backup doesn’t have goes to the trash. Visitors see nothing new until you publish.
       </p>
       <div>
         {kinds.map(([kind, name]) => (
@@ -269,14 +301,27 @@ function RestoreDialog({ from, onClose }: { from: Ready; onClose: () => void }) 
           </span>
         </Line>
       </div>
+      {lost > 0 && (
+        <Notice is="warning">
+          {`${count(lost, 'picture was', 'pictures were')} deleted forever after this backup, and won’t come back.`}
+        </Notice>
+      )}
       <div className="flex justify-end gap-3">
         <Button look="quiet" onClick={onClose}>
           Cancel
         </Button>
         <Button
           look="main"
-          onClick={() => {
-            putBack(from.items, from.media);
+          busy={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await putBack(from);
+            } catch {
+              setBusy(false);
+              toast({ text: 'Today’s draft could not be backed up, so nothing was changed.' });
+              return;
+            }
             onClose();
             toast({
               text: 'The backup is in your draft',
@@ -292,7 +337,11 @@ function RestoreDialog({ from, onClose }: { from: Ready; onClose: () => void }) 
   );
 }
 
-const sizeOf = (b: Backup) => sizeText(new Blob([JSON.stringify(b.items)]).size);
+const reasons = {
+  daily: 'Daily backup',
+  'by-hand': 'Made by you',
+  'before-restore': 'Before a big change',
+};
 const nameFile = (when: string) => `portfolio-backup-${when.slice(0, 10)}.zip`;
 const send = (blob: Blob, name: string) => {
   const path = URL.createObjectURL(blob);
@@ -301,14 +350,18 @@ const send = (blob: Blob, name: string) => {
 };
 
 function Backups() {
-  const { backups } = useStore();
+  const store = useStore();
+  const { failed, good } = backupNow(store);
+  const backups = store.backups.filter((b) => b.state === 'done');
   const phone = usePhone();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const [ready, setReady] = useState<Ready | null>(null);
   const [parts, setParts] = useState({ text: true, pictures: true, messages: false });
   const [busy, setBusy] = useState(false);
-  const [wrong, setWrong] = useState<'file' | 'download' | null>(null);
+  const [making, setMaking] = useState(false);
+  const [step, setStep] = useState('');
+  const [wrong, setWrong] = useState<'file' | 'download' | 'open' | null>(null);
   const [all, setAll] = useState(false);
   const state = params.get('state');
   const download = async (what: typeof parts, b?: Backup) => {
@@ -317,10 +370,14 @@ function Backups() {
     try {
       const now = getState();
       const when = b?.when ?? today();
-      send(await makeFile(b ? { ...now, draft: b.items } : now, what), nameFile(when));
+      const then = b && (await openBackup(b.id));
+      const from = then ? { ...now, draft: then.items, notes: then.notes } : now;
+      const file = await makeFile(from, what, (done, all) => setStep(`${done} of ${all} files`));
+      send(file, nameFile(when));
     } catch {
       setWrong('download');
     }
+    setStep('');
     setBusy(false);
   };
   const choose = async ([file]: File[]) => {
@@ -329,13 +386,35 @@ function Backups() {
     setWrong(read ? null : 'file');
     if (read) setReady({ ...read, name: dayText(read.made) });
   };
-  const back = (b: Backup) => setReady({ name: timeText(b.when), items: b.items });
+  const back = async (b: Backup) => {
+    setWrong(null);
+    try {
+      setReady({ ...(await openBackup(b.id)), name: timeText(b.when) });
+    } catch {
+      setWrong('open');
+    }
+  };
+  const make = async () => {
+    setMaking(true);
+    try {
+      await makeBackup();
+      setParams({ tab: 'backups' }, { replace: true });
+      toast({ text: 'Backup made', icon: Archive });
+    } catch {
+      toast({ text: 'The backup wasn’t made. Check your internet and try again.' });
+    }
+    setMaking(false);
+  };
   return (
     <>
-      {state === 'failed' && (
-        <Notice is="wrong" action="Try again" onAction={() => setParams({ tab: 'backups' })}>
-          Last night’s backup didn’t finish, because the storage is full. Your last good backup is
-          still here.
+      {(state === 'failed' || failed) && (
+        <Notice is="wrong" action="Try again" onAction={make}>
+          {`The last backup didn’t finish.${good ? ` Your last good one is from ${timeText(good.when)}.` : ''}`}
+        </Notice>
+      )}
+      {wrong === 'open' && (
+        <Notice is="wrong">
+          This backup couldn’t be opened. Check your internet and try again.
         </Notice>
       )}
       {state === 'restoring' && (
@@ -354,7 +433,7 @@ function Backups() {
       <div className="grid items-start gap-5 lg:grid-cols-[1.3fr_1fr]">
         <Panel
           title="Backups"
-          intro="Made once a day when you open this admin. The last 30 are kept, with all text and settings."
+          intro="Made every night and kept for 30 days, with all text, settings and messages. Pictures stay in your storage."
         >
           <div>
             {(all ? backups : backups.slice(0, 5)).map((b) => (
@@ -364,7 +443,9 @@ function Backups() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="font-medium">{timeText(b.when)}</div>
-                  <div className="small">{sizeOf(b)}</div>
+                  <div className="small">
+                    {reasons[b.reason]}, {sizeText(b.bytes ?? 0)}
+                  </div>
                 </div>
                 {phone ? (
                   <More
@@ -398,23 +479,17 @@ function Backups() {
               Show all {backups.length}
             </Button>
           )}
-          <Button
-            look="main"
-            icon={Archive}
-            className="self-start"
-            onClick={() => {
-              makeBackup();
-              toast({ text: 'Backup made', icon: Archive });
-            }}
-          >
+          <Button look="main" icon={Archive} className="self-start" busy={making} onClick={make}>
             Make a backup now
           </Button>
-          <span className="small">For now, backups are kept in this browser only.</span>
+          {!backups.length && (
+            <span className="small">There is no backup yet. The first one is made tonight.</span>
+          )}
         </Panel>
         <div className="flex flex-col gap-5">
           <Panel
             title="Take everything with you"
-            intro="One file with all your text, pictures and settings. It opens without this admin."
+            intro="One .zip file with all your text, pictures, resumes and settings. Pictures have the size your website uses."
           >
             <div>
               <Tick
@@ -443,9 +518,14 @@ function Backups() {
             >
               Download everything
             </Button>
+            {step && (
+              <span className="small" role="status">
+                {step}
+              </span>
+            )}
             {wrong === 'download' && (
               <Notice is="wrong">
-                The file wasn’t made, because a picture didn’t load. Check your internet and try
+                The file wasn’t made, because something didn’t load. Check your internet and try
                 again.
               </Notice>
             )}
@@ -465,11 +545,6 @@ function Backups() {
           </Panel>
         </div>
       </div>
-      {state === 'failed' && (
-        <Button className="self-start" icon={RefreshCw} onClick={makeBackup}>
-          Make one now
-        </Button>
-      )}
       {ready && <RestoreDialog from={ready} onClose={() => setReady(null)} />}
     </>
   );

@@ -1,6 +1,6 @@
 import { AwsClient } from 'aws4fetch';
 
-export type Bucket = 'media' | 'originals' | 'resumes';
+export type Bucket = 'media' | 'originals' | 'resumes' | 'backups';
 /** The file storage, as the admin needs it. Tests bring their own. */
 export type Storage = {
   /** A link that saves one file, of exactly this type and size. It works for 10 minutes. */
@@ -9,6 +9,8 @@ export type Storage = {
   size(bucket: Bucket, path: string): Promise<number | null>;
   /** The file itself, or null when there is none. */
   read(bucket: Bucket, path: string): Promise<Response | null>;
+  /** Saves a text file that is made here. */
+  put(bucket: Bucket, path: string, text: string): Promise<void>;
   remove(bucket: Bucket, path: string): Promise<void>;
 };
 
@@ -41,6 +43,15 @@ export function neonStorage(address: string, keyId: string, key: string): Storag
       if (found.status === 404) return null;
       if (!found.ok) throw new Error(`The storage said ${found.status}`);
       return found;
+    },
+    async put(bucket, path, text) {
+      const done = await client.fetch(at(bucket, path), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: text,
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!done.ok) throw new Error(`The storage said ${done.status}`);
     },
     async remove(bucket, path) {
       const done = await client.fetch(at(bucket, path), { method: 'DELETE' });

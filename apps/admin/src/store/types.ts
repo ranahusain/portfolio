@@ -67,7 +67,13 @@ export type Resume = {
   deleted: string | null;
   link: { code: string; on: boolean; opened: number } | null;
 };
-export type Backup = { id: string; when: string; items: Item[] };
+export type Backup = {
+  id: string;
+  when: string;
+  reason: 'daily' | 'by-hand' | 'before-restore';
+  state: 'running' | 'done' | 'failed';
+  bytes: number | null;
+};
 
 /** Everything the screens work with. */
 export type State = {

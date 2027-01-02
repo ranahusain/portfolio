@@ -35,7 +35,7 @@ import {
   type Waiting,
   waitingIn,
 } from './sync.ts';
-import type { Item, Media, State, Trashed, Version } from './types.ts';
+import type { Backup, Item, Media, State, Trashed, Version } from './types.ts';
 
 /** An item that was changed here and somewhere else, in the same field. */
 export type Clash = { id: string; mine: Saved | null; theirs: Saved };
@@ -144,7 +144,6 @@ const ownOf = (s: State): Own => ({
     (t) => !t.items && !t.resume && !t.message && !(t.media && knownFiles.has(t.media.id)),
   ),
   schedule: s.schedule,
-  backups: s.backups,
   media: s.media.filter(onlyHere),
 });
 const waiting = () => waitingIn(rowsOf(state), known);
@@ -552,6 +551,7 @@ function take(content: ServerContent, edits: Waiting[]) {
     edited,
     media: [...media, ...own.media],
     resumes: resumes.list,
+    backups: content.backups,
     messages: mail.filter((m) => !m.deleted).map(readMessage),
     trash: [...own.trash, ...mailTrash, ...fileTrash, ...resumes.trash, ...parts.trash].sort(
       (a, b) => b.when.localeCompare(a.when),
@@ -605,7 +605,11 @@ async function begin() {
     // Edits from before you were signed out.
     if (unkept) await keepHere();
     const own = await readOwn().catch(() => undefined);
-    if (own) state = { ...state, ...own };
+    if (own) {
+      // Backups were kept here before they moved to the server.
+      const { prefs, trash, schedule, media } = own;
+      state = { ...state, prefs, trash, schedule, media };
+    }
     keptOwn = own ?? null;
     tell();
     const [content, edits] = await Promise.all([
@@ -614,22 +618,13 @@ async function begin() {
     ]);
     keptIds = new Set(edits.map((e) => e.id));
     take(content, edits);
-    tidy();
     setExtra({ loading: 'ready' });
-    dailyBackup();
-    saveNow();
+    saveNow().then(dailyBackup);
     publishDue();
   } catch (error) {
     const out = error instanceof Refusal && error.status === 401;
     setExtra({ loading: out ? 'signed-out' : 'failed' });
   }
-}
-/** Empties old trash. */
-export function tidy() {
-  const before = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
-  const month = before(30);
-  const trash = state.trash.filter((t) => t.when > month);
-  if (trash.length !== state.trash.length) change({ trash });
 }
 let started = false;
 /** Runs once, when the admin opens. */
@@ -650,21 +645,80 @@ export async function signOut() {
 export const tryAgain = begin;
 /* Backups and versions ---------------------------------------------------- */
 
-export function makeBackup() {
-  const made = { id: newId(), when: today(), items: state.draft };
-  change({ backups: [made, ...state.backups].slice(0, 30) });
+/** Saves everything, and then the server puts a copy of it in the private storage. */
+export async function makeBackup(reason: Backup['reason'] = 'by-hand') {
+  await saveNow();
+  if (extra.saving === 'failed') throw new Refusal(0, 'not_saved');
+  try {
+    const backups = await ask<Backup[]>('/backups', { reason });
+    state = { ...state, backups };
+    tell();
+  } catch (error) {
+    // The list then says that it failed.
+    await refresh();
+    throw error;
+  }
 }
-/** One backup for each day this admin is opened. */
+const day = 86_400_000;
+/** The last good backup, and if the newest try after it failed. */
+export function backupNow({ backups }: Pick<State, 'backups'>) {
+  const good = backups.find((b) => b.state === 'done');
+  return { good, failed: backups[0]?.state === 'failed' };
+}
+/** The server makes one each night. When that didn't work, opening the admin does it. */
 function dailyBackup() {
-  if (!state.draft.length) return;
-  const last = state.backups[0]?.when ?? '';
-  if (last.slice(0, 10) < today().slice(0, 10)) makeBackup();
+  const { good } = backupNow(state);
+  if (good && Date.now() - Date.parse(good.when) < 1.1 * day) return;
+  if (extra.loading === 'ready' && state.draft.length) makeBackup('daily').catch(() => {});
 }
-/** Puts a backup in the draft. Visitors see it after publishing. */
-export function putBack(items: Item[], media: Media[] = []) {
-  makeBackup();
-  const known = new Set(state.media.map((m) => m.id));
-  change({ draft: items, media: [...state.media, ...media.filter((m) => !known.has(m.id))] });
+
+export type Inside = { made: string; items: Item[]; notes: State['notes']; media?: Media[] };
+/** Reads one backup from the server: the draft as it was then. */
+export async function openBackup(id: string): Promise<Inside> {
+  const { made, items } = await ask<{ made: string; items: ServerItem[] }>(`/backups/${id}`);
+  const { draft, notes } = partsOf(items.flatMap((i) => readRow(i) ?? []));
+  if (!draft.length) throw new Refusal(0, 'empty');
+  return { made, items: draft, notes };
+}
+/** Pictures in these items that are gone for good. */
+export const lostPictures = (items: Item[], more: Media[] = []) => {
+  const here = new Set(
+    [...state.media, ...more, ...state.trash.flatMap((t) => t.media ?? [])].map((m) => m.id),
+  );
+  const used = [...JSON.stringify(items).matchAll(/"media":"([^"]+)"/g)].map((m) => m[1] ?? '');
+  return new Set(used.filter((id) => !here.has(id))).size;
+};
+/**
+ * Puts a backup in the draft. Visitors see it after publishing. Today's draft is backed up first,
+ * and what the backup doesn't have goes to the trash, not away.
+ */
+export async function putBack({ items, notes, media = [] }: Inside) {
+  await makeBackup('before-restore');
+  const when = today();
+  const rows = rowsOf(state);
+  for (const row of rows.values()) if (!row.deleted) rows.set(row.id, { ...row, deleted: when });
+  const allNotes = { ...notes, ...state.notes };
+  for (const i of items) rows.set(i.id, { ...i, note: allNotes[i.id] ?? '', deleted: null });
+  const parts = partsOf(rows.values());
+  const here = new Set(state.media.map((m) => m.id));
+  const back = takeFiles(items, state.trash);
+  change({
+    draft: parts.draft,
+    notes: allNotes,
+    trash: [...back.trash.filter((t) => !t.items), ...parts.trash].sort((a, b) =>
+      b.when.localeCompare(a.when),
+    ),
+    media: [...state.media, ...back.media, ...media.filter((m) => !here.has(m.id))],
+  });
+}
+/** Takes the files that these items show out of the trash. */
+function takeFiles(items: Item[], from: Trashed[]) {
+  const text = JSON.stringify(items);
+  const shown = (t: Trashed) => Boolean(t.media && text.includes(`"media":"${t.media.id}"`));
+  return {
+    trash: from.filter((t) => !shown(t)),
+    media: from.filter(shown).flatMap((t) => t.media ?? []),
+  };
 }
 /** Reads what was online in an old version. */
 export async function openVersion(id: string) {
@@ -802,14 +856,33 @@ export function restore(id: string) {
     changeResumes(`/${id}`, { deleted: false }).catch(() => setExtra({ saving: 'failed' }));
     return;
   }
-  const trash = state.trash.filter((t) => t.id !== id);
+  // A photo needs its album, so that comes back first.
+  const parent = found.items?.[0]?.parent_id;
+  if (parent && !find(state.draft, parent)) {
+    const holder = state.trash.find((t) => t !== found && t.items?.some((i) => i.id === parent));
+    if (holder) restore(holder.id);
+  }
+  // Pictures that were deleted by themselves come back with the things that show them.
+  const files = takeFiles(found.items ?? [], state.trash);
+  const trash = files.trash.filter((t) => t.id !== id);
   const items = found.items?.map((i) => (i.id === found.items?.[0]?.id ? fresh(i) : i)) ?? [];
   change({
     trash,
     draft: [...state.draft, ...items],
     messages: found.message ? [found.message, ...state.messages] : state.messages,
-    media: found.media ? [...state.media, found.media] : state.media,
+    media: [...state.media, ...(found.media ? [found.media] : files.media)],
   });
+}
+/** Visitors still see this, or something else in the trash still shows it. */
+export function stillNeeded(t: Trashed, from: State): 'online' | 'in-trash' | null {
+  const ids = new Set(t.items?.map((i) => i.id));
+  const file = t.media?.id;
+  if (from.live.some((i) => ids.has(i.id))) return 'online';
+  if (!file) return null;
+  if (usesOfFile(from.live, file).length) return 'online';
+  return usesOfFile([...from.trash.flatMap((x) => x.items ?? []), ...from.draft], file).length
+    ? 'in-trash'
+    : null;
 }
 const fresh = (i: Item): Item => ({
   ...i,

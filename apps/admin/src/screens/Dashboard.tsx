@@ -12,7 +12,7 @@ import {
 } from '@portfolio/admin-ui';
 import { review } from '@portfolio/content';
 import { ChevronRight, Circle, CircleCheck, Search } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   agoText,
@@ -24,8 +24,7 @@ import {
   titleOf,
   whatOf,
 } from '../store/names.ts';
-import { visitors } from '../store/numbers.ts';
-import { hasResume, itemsOf, useChanges, useStore } from '../store/store.ts';
+import { backupNow, hasResume, itemsOf, useChanges, useStore } from '../store/store.ts';
 import type { State } from '../store/types.ts';
 import { PlaceLink, QuickAdd, Screen, useSheets, useUnread } from '../ui/Layout.tsx';
 
@@ -109,6 +108,33 @@ export function WeekLine({ values }: { values: { day: string; count: number }[] 
   );
 }
 
+/** Opens the website itself, the way a visitor does. */
+async function answers() {
+  try {
+    const res = await fetch('/', {
+      cache: 'no-store',
+      credentials: 'omit',
+      headers: { Accept: 'text/html' },
+      signal: AbortSignal.timeout(10_000),
+    });
+    return res.ok && (await res.text()).includes('id="root"');
+  } catch {
+    return false;
+  }
+}
+function useSite(on: boolean) {
+  const [site, setSite] = useState({ is: 'checking', at: new Date() });
+  const check = useCallback(async () => {
+    const ok = await answers();
+    setSite({ is: ok ? 'online' : navigator.onLine ? 'silent' : 'offline', at: new Date() });
+    return ok;
+  }, []);
+  useEffect(() => {
+    if (on) check();
+  }, [on, check]);
+  return { ...site, check };
+}
+
 export function Dashboard() {
   const store = useStore();
   const changes = useChanges();
@@ -120,13 +146,14 @@ export function Dashboard() {
   const state = params.get('state');
   const leave = () => setParams({}, { replace: true });
   const toast = useToast();
-  const [checked] = useState(() => new Date());
   const todos = todoOf(store);
   const left = todos.filter((t) => !t.done);
   const inbox = messages.filter((m) => m.place === 'inbox').slice(0, 3);
   const hour = new Date().getHours();
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const last = versions[0];
+  const site = useSite(Boolean(last));
+  const backup = backupNow(store);
   const recent = changes.slice(0, phone ? 3 : 5);
   const online = `${last ? `Last published ${timeText(last.when)}. ` : ''}${
     changes.length
@@ -159,16 +186,13 @@ export function Dashboard() {
       is="wrong"
       action="Check again"
       onAction={async () => {
-        const ok = await fetch('/api/site').then(
-          (r) => r.ok,
-          () => false,
-        );
-        if (!ok) return toast({ text: 'Still no answer. Try again in a minute.' });
+        if (!(await site.check()))
+          return toast({ text: 'Still no answer. Try again in a minute.' });
         leave();
         toast({ text: 'Your site answers again', icon: CircleCheck });
       }}
     >
-      {`Your site didn’t answer when we checked at ${clock.format(checked)}. Visitors may see an error. The last version is safe.`}
+      {`Your site didn’t answer when we checked at ${clock.format(site.at)}. Visitors may see an error, or your own internet is slow. The last version is safe.`}
     </Notice>
   );
   const banner = (
@@ -177,9 +201,15 @@ export function Dashboard() {
     >
       <div>
         <h2 className="text-[1.625rem] leading-[1.27] lg:text-[2rem] lg:leading-tight">
-          {left.length || changes.length
-            ? 'Your site is online'
-            : 'Your site is complete and up to date'}
+          {!last
+            ? 'Your site is not online yet'
+            : site.is === 'checking'
+              ? 'Checking your site'
+              : site.is === 'offline'
+                ? 'You have no internet now'
+                : left.length || changes.length
+                  ? 'Your site is online'
+                  : 'Your site is complete and up to date'}
         </h2>
         <p className="text-[#d3ddcb]">{online}</p>
       </div>
@@ -194,7 +224,21 @@ export function Dashboard() {
       )}
     </section>
   );
-  const status = state === 'not-reached' ? silent : first ? welcome : banner;
+  const broken = state === 'not-reached' || (!state && site.is === 'silent');
+  const status = (
+    <>
+      {broken ? silent : first ? welcome : banner}
+      {backup.failed && (
+        <Notice
+          is="warning"
+          action="Open backups"
+          onAction={() => go('/trash-and-backup?tab=backups')}
+        >
+          The last backup didn’t finish.
+        </Notice>
+      )}
+    </>
+  );
   const finish = (
     <Panel
       title="Finish your site"
@@ -280,29 +324,9 @@ export function Dashboard() {
       </div>
     </Panel>
   );
-  const week = visitors.slice(-7);
   const seen = (
-    <Panel
-      title="Visitors this week"
-      right={
-        <Link to="/visitor-numbers" className="link">
-          See more
-        </Link>
-      }
-    >
-      {state === 'no-visitors' || first ? (
-        <p>Numbers appear after your first visitor. Your own visits are never counted.</p>
-      ) : (
-        <>
-          <div className="flex flex-wrap items-baseline gap-2.5">
-            <span className="serif text-[2.75rem] leading-[50px]">
-              {week.reduce((sum, v) => sum + v.count, 0)}
-            </span>
-            <span className="small">Example numbers.</span>
-          </div>
-          <WeekLine values={week} />
-        </>
-      )}
+    <Panel title="Visitors this week">
+      <p>No numbers yet. Counting visitors starts later.</p>
     </Panel>
   );
   const adding = (

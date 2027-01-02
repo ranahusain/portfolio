@@ -1,6 +1,7 @@
 import { httpServerHandler } from 'cloudflare:node';
 import { env, waitUntil } from 'cloudflare:workers';
 import { neon } from '@neondatabase/serverless';
+import { nightly } from './admin/backups';
 import type { AuthAnswer, Tools } from './admin/tools';
 import { createApp } from './app';
 import { publicPage, safety, soon } from './pages';
@@ -176,5 +177,10 @@ export default {
       status: shell.status,
       headers: { ...safety(live), 'Content-Type': 'text/html; charset=utf-8' },
     });
+  },
+
+  /** The timer in wrangler.jsonc. The second time each night is for when the first one failed. */
+  async scheduled() {
+    if (database) await nightly(makeTools(database));
   },
 } satisfies ExportedHandler<Env>;

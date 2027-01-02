@@ -1,4 +1,5 @@
 import { json, Router } from 'express';
+import { backups } from './backups';
 import { content } from './content';
 import { openDoors, ownSite } from './door';
 import { files } from './files';
@@ -26,6 +27,7 @@ export function admin(tools: Tools) {
   links(router, tools);
   resumes(router, tools);
   messageTools(router, tools);
+  backups(router, tools);
   publishing(router, tools);
   router.use(failed);
   return router;

@@ -8,6 +8,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app';
 import { resumeFor } from '../resume';
 import { admin } from '.';
+import { nightly } from './backups';
 import type { AuthAnswer, Mail, Tools } from './tools';
 
 const folder = fileURLToPath(new URL('../../../../db/migrations/', import.meta.url).href);
@@ -22,6 +23,8 @@ const kv = new Map<string, string>();
 
 /** What the browser has sent to the storage: the address of each file, and its size. */
 const stored = new Map<string, number>();
+const texts = new Map<string, string>();
+let storageDown = false;
 let removed: string[] = [];
 let mails: Mail[] = [];
 let mailDown = false;
@@ -31,7 +34,12 @@ const tools: Tools = {
     link: async (bucket, path, type, bytes) => `${bucket}/${path}|${type}|${bytes}`,
     size: async (bucket, path) => stored.get(`${bucket}/${path}`) ?? null,
     read: async (bucket, path) =>
-      stored.has(`${bucket}/${path}`) ? new Response(`%PDF-${path}`) : null,
+      stored.has(`${bucket}/${path}`) ? new Response(texts.get(path) ?? `%PDF-${path}`) : null,
+    put: async (bucket, path, text) => {
+      if (storageDown) throw new Error('The storage is full');
+      texts.set(path, text);
+      stored.set(`${bucket}/${path}`, Buffer.byteLength(text));
+    },
     remove: async (bucket, path) => {
       stored.delete(`${bucket}/${path}`);
       removed.push(`${bucket}/${path}`);
@@ -119,6 +127,7 @@ beforeEach(async () => {
   removed = [];
   mails = [];
   mailDown = false;
+  storageDown = false;
 });
 
 describe('signing in', () => {
@@ -746,5 +755,80 @@ describe('messages', () => {
     const res = await from('/messages/test', {}, { Cookie }).expect(200);
     expect(res.body.sent).toBe(true);
     expect(mails[0]?.text).toContain('This is a test');
+  });
+});
+
+describe('backups', () => {
+  const list = async (Cookie: string) =>
+    (await request(app).get('/api/admin/content').set({ Cookie }).expect(200)).body.backups;
+  const old = (days: number) =>
+    tools.db(`update backups set created_at = now() - interval '${days} days'`);
+
+  it('has all content and messages, and only you can read it', async () => {
+    await tools.db(
+      `insert into items (kind, draft, private_notes) values ('role', '{"title":"Gardener"}', 'Mine')`,
+    );
+    await tools.db("insert into messages (name, body) values ('Sara', 'Hello')");
+    const Cookie = await cookie();
+    const made = await from('/backups', { reason: 'by-hand' }, { Cookie }).expect(200);
+    expect(made.body).toMatchObject([{ reason: 'by-hand', state: 'done' }]);
+    const path = `/api/admin/backups/${made.body[0].id}`;
+    const { body, text } = await request(app).get(path).set({ Cookie }).expect(200);
+    expect(body.items[0]).toMatchObject({ data: { title: 'Gardener' }, note: 'Mine' });
+    expect(body.messages[0]).toMatchObject({ name: 'Sara', body: 'Hello' });
+    expect(made.body[0].bytes).toBe(Buffer.byteLength(text));
+    for (const secret of ['me@example.com', userId, 'token_hash']) {
+      expect(text).not.toContain(secret);
+    }
+    await request(app).get(path).expect(401);
+    await from('/backups', { reason: 'by-hand' }).expect(401);
+    await from('/backups', { reason: 'other' }, { Cookie }).expect(400);
+  });
+
+  it('makes one a night, and tries again when it failed', async () => {
+    const Cookie = await cookie();
+    storageDown = true;
+    await expect(nightly(tools)).rejects.toThrow();
+    expect(await list(Cookie)).toMatchObject([{ state: 'failed' }]);
+    await from('/backups', { reason: 'daily' }, { Cookie }).expect(503);
+    storageDown = false;
+    await nightly(tools);
+    await nightly(tools);
+    const states = (await list(Cookie)).map((b: { state: string }) => b.state);
+    expect(states).toEqual(['done', 'failed', 'failed']);
+  });
+
+  it('keeps 30 days, and always the newest five', async () => {
+    const Cookie = await cookie();
+    for (let i = 0; i < 7; i++) await from('/backups', { reason: 'by-hand' }, { Cookie });
+    await old(31);
+    await nightly(tools);
+    const left = await list(Cookie);
+    expect(left).toHaveLength(5);
+    expect(left[0].reason).toBe('daily');
+    expect(removed.filter((r) => r.startsWith('backups/'))).toHaveLength(3);
+  });
+
+  it('empties old trash only after a good backup, and never a picture that is still needed', async () => {
+    const [kept, loose] = await tools.db(
+      `insert into media (name, mime, bytes, path, state, deleted_at) values
+       ('kept', 'image/webp', 1, 'up/a/1.webp', 'ready', now() - interval '40 days'),
+       ('loose', 'image/webp', 1, 'up/b/1.webp', 'ready', now() - interval '40 days') returning id`,
+    );
+    await tools.db(
+      `insert into items (kind, draft, deleted_at) values
+       ('project', jsonb_build_object('name', 'New', 'file', jsonb_build_object('media', $1::text)),
+         now() - interval '5 days'), ('role', '{"title":"Old"}', now() - interval '31 days')`,
+      [kept.id],
+    );
+    storageDown = true;
+    await expect(nightly(tools)).rejects.toThrow();
+    expect([await count('items'), await count('media')]).toEqual([2, 2]);
+    storageDown = false;
+    await nightly(tools);
+    expect(await tools.db('select draft from items')).toMatchObject([{ draft: { name: 'New' } }]);
+    expect(await tools.db('select id from media')).toEqual([{ id: kept.id }]);
+    expect(removed).toContain('media/up/b/1.webp');
+    expect(loose.id).not.toBe(kept.id);
   });
 });

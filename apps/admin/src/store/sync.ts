@@ -1,7 +1,7 @@
 import { schemas } from '@portfolio/content';
 import { nameFor } from './names.ts';
 import { same } from './paths.ts';
-import type { Item, Media, Message, Resume, State, Trashed, Version } from './types.ts';
+import type { Backup, Item, Media, Message, Resume, State, Trashed, Version } from './types.ts';
 
 /** How the admin's state and the rows of the database become each other. No internet in here. */
 
@@ -32,6 +32,7 @@ export type Content = {
   resumes: ServerResumes;
   messages: { list: ServerMessage[]; months: number | null };
   link: { code: string; until: string } | null;
+  backups: Backup[];
 };
 
 const iso = (time: string) => new Date(time).toISOString();

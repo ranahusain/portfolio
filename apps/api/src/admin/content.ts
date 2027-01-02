@@ -1,17 +1,11 @@
 import { type Kind, schemas } from '@portfolio/content';
 import type { Router } from 'express';
 import { json } from 'express';
-import { removeFiles } from './files';
+import { backupList } from './backups';
+import { file, removeFiles } from './files';
 import { inbox, saveMessages } from './inbox';
 import { resumeList } from './resumes';
 import { Refused, type Tools } from './tools';
-
-/** One picture or file, as the admin gets it. */
-export const file = `jsonb_build_object('id', m.id, 'name', m.name, 'description', m.description,
-  'mime', m.mime, 'bytes', m.bytes, 'width', m.width, 'height', m.height, 'focus_x', m.focus_x,
-  'focus_y', m.focus_y, 'path', m.path, 'sizes', m.sizes, 'added', m.created_at,
-  'deleted', m.deleted_at, 'stored', (select coalesce(sum((z ->> 'bytes')::bigint), 0)
-    from jsonb_array_elements(m.sizes) z) + case when m.original_path is null then 0 else m.bytes end)`;
 
 /** Everything at once, and already as text: Cloudflare then has nothing to read or write again. */
 const everything = `select json_build_object(
@@ -26,6 +20,7 @@ const everything = `select json_build_object(
      where v.number is not null order by v.number desc limit 100) v),
   'resumes', ${resumeList},
   'messages', ${inbox},
+  'backups', ${backupList},
   'link', (select json_build_object('code', code, 'until', expires_at) from preview_links
      where off_at is null and expires_at > now() order by created_at desc limit 1)
 )::text as body`;

@@ -26,6 +26,7 @@ const site = 'https://example.com';
 let db: PGlite;
 let server: Server;
 let cookie = '';
+const saves = new Map<string, string>();
 let online = true;
 const real = globalThis.fetch;
 
@@ -44,6 +45,13 @@ beforeAll(async () => {
         put: async () => {},
         list: async () => ({ keys: [], list_complete: true }),
         delete: async () => {},
+      },
+      storage: {
+        link: async () => '',
+        size: async (_, path) => Buffer.byteLength(saves.get(path) ?? ''),
+        read: async (_, path) => new Response(saves.get(path)),
+        put: async (_, path, text) => void saves.set(path, text),
+        remove: async (_, path) => void saves.delete(path),
       },
       visit: async () => 200,
       address: site,
@@ -248,4 +256,56 @@ test('what you do with a message is there on every device', async () => {
   const b = await device();
   expect(b.getState().messages).toMatchObject([{ ...more, place: 'archive', text: ['Hi'] }]);
   expect(b.extra().saving).toBe('saved');
+});
+
+test('a deleted project comes back whole, with a picture that was deleted by itself', async () => {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into media (name, mime, bytes, width, height, path, state)
+     values ('Shot', 'image/webp', 1, 1, 1, 'up/a/1.webp', 'ready') returning id`,
+  );
+  const picture = rows[0]?.id ?? '';
+  const a = await device();
+  const { nameFor } = await import('./names.ts');
+  const project = a.itemsOf(a.getState().draft, 'project')[0];
+  if (!project) throw new Error('The sample has no project.');
+  const shot = { file: { media: picture }, illustration: false };
+  a.edit<'project'>(project.id, (d) => ({ ...d, screenshot: shot }));
+  await a.saveNow();
+  const before = a.withInside(a.getState().draft, project.id);
+  // The project and its case study.
+  expect(before.length).toBeGreaterThan(1);
+  a.remove([project.id], nameFor(a.getState().draft));
+  const media = a.getState().media.find((m) => m.id === picture);
+  if (!media) throw new Error('The picture is not here.');
+  const gone = { id: picture, when: a.today(), name: 'Shot', what: 'File', media };
+  expect(a.stillNeeded(gone, a.getState())).toBe('in-trash');
+  a.change({ media: [], trash: [gone, ...a.getState().trash] });
+  await a.saveNow();
+
+  const b = await device();
+  b.restore(b.getState().trash.find((t) => t.items)?.id ?? '');
+  await b.saveNow();
+  const c = (await device()).getState();
+  expect(a.withInside(c.draft, project.id)).toEqual(before);
+  expect(c.media.map((m) => m.id)).toEqual([picture]);
+  expect(c.trash).toEqual([]);
+});
+
+test('an old backup comes back, and nothing made since then is lost', async () => {
+  const a = await device();
+  const { id } = a.role();
+  a.editRole({ title: 'Then' });
+  await a.makeBackup();
+  const old = a.getState().backups[0];
+  a.editRole({ title: 'Now' });
+  const fresh = a.add('role', { ...a.role().data, title: 'Made later' });
+  await a.putBack(await a.openBackup(old?.id ?? ''));
+  await a.saveNow();
+  const b = await device();
+  expect((await saved(id))?.data.title).toBe('Then');
+  expect(b.getState().trash.map((t) => t.id)).toEqual([fresh]);
+  const [safety] = b.getState().backups;
+  expect(safety).toMatchObject({ reason: 'before-restore', state: 'done' });
+  const { items } = await b.openBackup(safety?.id ?? '');
+  expect(items.find((i) => i.id === id)?.data).toMatchObject({ title: 'Now' });
 });

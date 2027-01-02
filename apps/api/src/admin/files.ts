@@ -1,7 +1,13 @@
 import type { Router } from 'express';
 import { bucketOf } from '../resume';
-import { file } from './content';
 import { Refused, type Tools } from './tools';
+
+/** One picture or file, as the admin gets it. */
+export const file = `jsonb_build_object('id', m.id, 'name', m.name, 'description', m.description,
+  'mime', m.mime, 'bytes', m.bytes, 'width', m.width, 'height', m.height, 'focus_x', m.focus_x,
+  'focus_y', m.focus_y, 'path', m.path, 'sizes', m.sizes, 'added', m.created_at,
+  'deleted', m.deleted_at, 'stored', (select coalesce(sum((z ->> 'bytes')::bigint), 0)
+    from jsonb_array_elements(m.sizes) z) + case when m.original_path is null then 0 else m.bytes end)`;
 
 const types: Record<string, string> = {
   webp: 'image/webp',

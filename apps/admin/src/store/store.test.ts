@@ -16,7 +16,6 @@ import {
   movePhotos,
   needed,
   order,
-  putBack,
   remove,
   restore,
   setItem,
@@ -51,6 +50,8 @@ beforeEach(() => {
     trash: [],
     versions: [],
     backups: [],
+    resumes: [],
+    notes: {},
     schedule: {},
     prefs: {},
   });
@@ -113,15 +114,6 @@ test('a change that points to something new asks for both', () => {
   const mine = changesOf(getState()).filter((c) => c.id === role.id);
   expect(needed(mine, getState()).map((n) => n.other.id)).toEqual([tool]);
   expect(needed(changesOf(getState()), getState())).toEqual([]);
-});
-
-test('an old backup replaces the draft, keeps today, and leaves the website alone', () => {
-  const old = draft();
-  rename('Today');
-  putBack(old);
-  expect(changesOf(getState())).toEqual([]);
-  const [saved] = getState().backups;
-  expect(itemsOf(saved?.items ?? [], 'project')[0]?.data.name).toBe('Today');
 });
 
 test('the review screen says what is different', () => {

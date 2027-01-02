@@ -1,10 +1,17 @@
 import { dateText, rangeText, schemas } from '@portfolio/content';
-import { strFromU8, strToU8, unzip, zip } from 'fflate';
+import { strFromU8, strToU8, unzip, type Zippable, zip } from 'fflate';
 import { titleOf, whatOf } from './names.ts';
 import type { Item, Media, Message, State } from './types.ts';
 
 const mark = 'portfolio-backup';
-type Inside = { is: typeof mark; made: string; items: Item[]; media: Media[]; messages: Message[] };
+type Inside = {
+  is: typeof mark;
+  made: string;
+  items: Item[];
+  notes?: State['notes'];
+  media: Media[];
+  messages: Message[];
+};
 
 const words = (value: unknown): string[] => {
   if (typeof value === 'string')
@@ -41,28 +48,76 @@ const ending = (type: string) =>
     'application/pdf': 'pdf',
   })[type.split(';')[0] ?? ''] ?? 'bin';
 
-export async function makeFile(state: State, parts: Parts): Promise<Blob> {
-  const files: Record<string, Uint8Array> = {};
+async function read(path: string, name: string) {
+  const answer = await fetch(path);
+  if (!answer.ok) throw new Error(`“${name}” could not be read.`);
+  const blob = await answer.blob();
+  return { type: blob.type, data: new Uint8Array(await blob.arrayBuffer()) };
+}
+const lettersOf = (messages: Message[]) =>
+  messages
+    .map((m) =>
+      [
+        `${m.when.slice(0, 16).replace('T', ' ')} UTC, ${m.name}, ${m.email}`,
+        ...m.about.map(([question, answer]) => `${question}: ${answer}`),
+        ...m.text,
+      ].join('\n'),
+    )
+    .join('\n\n----\n\n');
+
+/** One .zip with everything. step says how many files are in so far. */
+export async function makeFile(
+  state: State,
+  parts: Parts,
+  step: (done: number, all: number) => void = () => {},
+): Promise<Blob> {
+  const files: Zippable = {};
+  // Pictures and PDFs are small already. Making them smaller again only takes time.
+  const asIs = (data: Uint8Array): [Uint8Array, { level: 0 }] => [data, { level: 0 }];
   const media: Media[] = [];
   if (parts.pictures) {
-    for (const m of state.media) {
-      const answer = await fetch(m.path);
-      if (!answer.ok) throw new Error(`“${m.name}” could not be read.`);
-      const blob = await answer.blob();
-      const path = `files/${m.id}.${ending(blob.type)}`;
-      files[path] = new Uint8Array(await blob.arrayBuffer());
-      media.push({ ...m, path, sizes: [] });
-    }
+    const names = new Set<string>();
+    const jobs = [
+      ...state.media.map((m) => async () => {
+        const { type, data } = await read(m.path, m.name);
+        const path = `files/${m.id}.${ending(type)}`;
+        files[path] = asIs(data);
+        media.push({ ...m, path, sizes: [] });
+      }),
+      ...state.resumes.map((r) => {
+        // Two versions can have the same file name.
+        let name = r.fileName;
+        for (let n = 2; names.has(name); n++) name = r.fileName.replace(/\.pdf$/, `-${n}.pdf`);
+        names.add(name);
+        return async () => {
+          const { data } = await read(`/api/admin/resumes/${r.id}/file`, r.name);
+          files[`resumes/${name}`] = asIs(data);
+        };
+      }),
+    ];
+    const all = jobs.length;
+    let done = 0;
+    step(0, all);
+    // Six at a time, like a browser does by itself.
+    const worker = async () => {
+      for (let job = jobs.shift(); job; job = jobs.shift()) {
+        await job();
+        step(++done, all);
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
   }
   const inside: Inside = {
     is: mark,
     made: new Date().toISOString(),
     items: parts.text ? state.draft : [],
+    ...(parts.text && { notes: state.notes }),
     media,
     messages: parts.messages ? state.messages : [],
   };
   files['content.json'] = strToU8(JSON.stringify(inside, null, 2));
   if (parts.text) files['your-words.txt'] = strToU8(readable(state.draft));
+  if (parts.messages) files['your-messages.txt'] = strToU8(lettersOf(state.messages));
   const done = await new Promise<Uint8Array<ArrayBuffer>>((ok, no) =>
     zip(files, { level: 6 }, (e, data) => (e ? no(e) : ok(data as Uint8Array<ArrayBuffer>))),
   );
@@ -85,9 +140,12 @@ const asAddress = (data: Uint8Array, type: string) =>
   });
 
 /** Reads a file made by "Download everything". Null when it is something else. */
-export async function readFile(
-  file: File,
-): Promise<{ items: Item[]; media: Media[]; made: string } | null> {
+export async function readFile(file: File): Promise<{
+  items: Item[];
+  media: Media[];
+  notes: State['notes'];
+  made: string;
+} | null> {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const files = await new Promise<Record<string, Uint8Array>>((ok, no) =>
@@ -108,7 +166,7 @@ export async function readFile(
       const type = types[m.path.split('.').at(-1) ?? ''];
       if (data && type) media.push({ ...m, path: await asAddress(data, type) });
     }
-    return { items, media, made: inside.made };
+    return { items, media, notes: inside.notes ?? {}, made: inside.made };
   } catch {
     return null;
   }

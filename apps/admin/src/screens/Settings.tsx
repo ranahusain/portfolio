@@ -530,7 +530,11 @@ function Activity({ account }: Pick<AccountProps, 'account'>) {
         : `Published ${v.note ? `“${v.note}”` : `version ${v.number}`}`,
     })),
     ...trash.map((t) => ({ id: t.id, when: t.when, text: `Deleted “${t.name}”` })),
-    ...backups.map((b) => ({ id: b.id, when: b.when, text: 'Backup made' })),
+    ...backups.map((b) => ({
+      id: b.id,
+      when: new Date(b.when).toISOString(),
+      text: b.state === 'done' ? 'Backup made' : 'Backup not finished',
+    })),
     ...resumes.map((r) => ({ id: r.id, when: r.added, text: `Added the resume “${r.name}”` })),
   ].sort((a, b) => b.when.localeCompare(a.when));
   return (
@@ -592,8 +596,8 @@ const actions = {
 } as const;
 type Danger = keyof typeof actions;
 
-function run(what: Danger) {
-  makeBackup();
+async function run(what: Danger) {
+  await makeBackup('before-restore');
   const { draft } = getState();
   if (what === 'reset') {
     const now = itemsOf(draft, 'theme').find((t) => t.data.inUse);
@@ -652,10 +656,14 @@ function DangerPanel({ start }: { start: string | null }) {
           sure
           ready={word.trim().toLowerCase() === now.word}
           onNo={close}
-          onYes={() => {
-            run(doing);
+          onYes={async () => {
             close();
-            toast({ text: now.done, icon: Palette });
+            try {
+              await run(doing);
+              toast({ text: now.done, icon: Palette });
+            } catch {
+              toast({ text: 'The backup could not be made, so nothing was changed. Try again.' });
+            }
           }}
         >
           <TextField
