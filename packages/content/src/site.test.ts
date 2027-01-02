@@ -3,6 +3,7 @@ import { dayName } from './dates.ts';
 import { sample } from './sample.ts';
 import { schemas } from './schemas.ts';
 import { buildSite, openResume, type Row } from './site.ts';
+import { themes } from './theme.ts';
 
 const options = { photos: '/photos/' };
 const make = (change: (rows: Row[]) => void = () => {}) => {
@@ -93,4 +94,47 @@ test('hero, about and contact show what was chosen, and nothing that is hidden',
 
 test('a day in words', () => {
   expect([dayName('2027-06-01'), dayName('2027-06-15')]).toEqual(['June 2027', '15 June 2027']);
+});
+
+test('the theme, the announcement and the days of things', () => {
+  const edit = (kind: string, more: object) => (rows: Row[]) => {
+    const row = rows.find((r) => r.kind === kind);
+    const data = { ...(row?.data as object), ...more };
+    if (row) row.data = data;
+    else
+      rows.push({
+        id: '00000000-0000-4000-8000-00000000f001',
+        kind,
+        parent_id: null,
+        slug: null,
+        position: 1,
+        hidden: false,
+        data,
+      });
+  };
+  const look = { ...themes[0], inUse: true };
+  // What was saved before the website could read themes stays the original look.
+  expect(make(edit('theme', { ...look, shadow: 'none' })).theme).toBe('');
+  expect(make(edit('theme', { ...look, shadow: 'flat' })).theme).toContain('--shadow:none');
+  const colours = { ...look.colours, forest: '#102A43' };
+  expect(make(edit('theme', { ...look, colours })).theme).toContain('--color-forest:#102A43');
+  expect(make(edit('announcement', { show: false, text: 'Hello' })).announcement).toBeNull();
+  const bar = { show: true, text: 'Hello', from: '2027-01-01', until: '2027-02-01' };
+  expect(make(edit('announcement', bar)).announcement).toMatchObject({ text: 'Hello', href: null });
+  expect(make(edit('footer', { social: true })).footer.links[0]?.text).toBe('Email');
+  expect(make().footer.links).toEqual([]);
+});
+
+test('the next project is the next one with a case study', () => {
+  const site = make((rows) => {
+    const story = rows.find((r) => r.kind === 'case-study') as Row;
+    const plain = rows.find((r) => r.slug === 'tide-times') as Row;
+    (story.data as { blocks: object[] }).blocks = [{ type: 'next-project' }];
+    rows.push({ ...story, id: '00000000-0000-4000-8000-00000000f002', parent_id: plain.id });
+  });
+  const next = site.stories.map((s) => s.blocks[0]);
+  expect(next).toMatchObject([
+    { project: { href: site.stories[1]?.path } },
+    { project: { href: site.stories[0]?.path } },
+  ]);
 });

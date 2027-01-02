@@ -1,5 +1,6 @@
-import { buildSite, type Row, type Site } from '@portfolio/content';
+import { buildSite, type Row, type Site, themeCss } from '@portfolio/content';
 import {
+  Announcement,
   AnySection,
   BackSoon,
   Footer,
@@ -19,87 +20,12 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { isDark, mix, onForest, onPollen } from '../store/contrast.ts';
 import { hasResume, useStore } from '../store/store.ts';
 import type { Item, Media } from '../store/types.ts';
 import css from './site.css?inline';
 
 export type Device = 'computer' | 'tablet' | 'phone';
 const widths: Record<Device, number> = { computer: 1440, tablet: 834, phone: 390 };
-
-const tones = {
-  paper: 'paper',
-  mist: 'mist',
-  'sage-light': 'sage-light',
-  stone: 'stone',
-  sage: 'sage',
-  moss: 'moss',
-  forest: 'forest',
-  deep: 'deep',
-  pollen: 'pollen',
-  ink: 'ink',
-  body: 'body',
-} as const;
-const corners = {
-  leaf: null,
-  soft: { button: '14px', field: '10px', card: '20px' },
-  square: { button: '2px', field: '2px', card: '2px' },
-};
-const strength = { small: 0.6, medium: 1, large: 1.5 };
-const shadows = {
-  none: 'none',
-  soft: null,
-  stronger: '0 4px 8px rgb(31 68 49 / 0.1), 0 28px 70px rgb(31 68 49 / 0.32)',
-};
-const sizes = { smaller: '94%', normal: '100%', larger: '108%' };
-
-const fonts = {
-  'hedvig-instrument': null,
-  'fraunces-figtree': ['Fraunces Variable', 'Figtree Variable'],
-  'newsreader-public': ['Newsreader Variable', 'Public Sans Variable'],
-};
-
-/** The chosen theme, as the website would read it. */
-export function themeCss(theme: Item<'theme'>['data'] | undefined): string {
-  if (!theme) return '';
-  const lines = Object.entries(theme.colours).map(
-    ([name, code]) => `--color-${tones[name as keyof typeof tones]}:${code}`,
-  );
-  const { colours } = theme;
-  const pair = fonts[theme.fonts];
-  if (pair)
-    lines.push(`--font-heading:"${pair[0]}",Georgia,serif`, `--font-text:"${pair[1]}",sans-serif`);
-  // A dark theme turns the light and dark sections around, so their text and lines turn too.
-  if (isDark(colours)) {
-    const text = onForest(colours);
-    lines.push(
-      `--color-on-dark:${text}`,
-      `--color-on-dark-soft:${mix(text, colours.forest, 0.18)}`,
-      `--color-line-dark:${mix(text, colours.forest, 0.65)}`,
-      `--color-line-soft:${mix(colours.paper, colours.ink, 0.25)}`,
-      `--color-white:${mix(colours.paper, colours.ink, 0.1)}`,
-    );
-  }
-  const highlight = onPollen(colours);
-  const shape = corners[theme.corners];
-  const s = strength[theme.cornerStrength];
-  const leaf = { button: [24, 6], field: [16, 6], card: [40, 8] };
-  for (const name of ['button', 'field', 'card'] as const) {
-    const [big = 0, small = 0] = leaf[name];
-    if (shape) lines.push(`--leaf-${name}:${shape[name]}`);
-    else if (s !== 1) lines.push(`--leaf-${name}:${big * s}px ${small}px`);
-  }
-  const shadow = shadows[theme.shadow];
-  if (shadow) lines.push(`--shadow:${shadow}`);
-  const space = { tighter: 0.7, normal: 1, wider: 1.3 }[theme.space];
-  const spacing =
-    space === 1 ? '' : `.section{padding-block:calc(${space} * clamp(56px, 7.5vw, 110px))}`;
-  const pollen =
-    highlight === colours.ink
-      ? ''
-      : `[data-tone="pollen"]{--color-ink:${highlight};--soft:${highlight};--accent:${highlight};color:${highlight}}`;
-  return `:root{${lines.join(';')}}html{font-size:${sizes[theme.size]}}${spacing}${pollen}`;
-}
 
 const built = new WeakMap<Item[], { media: Media[]; resume: boolean; site: Site }>();
 /** The website made from saved items. Built once for each change. */
@@ -130,8 +56,8 @@ export type Shown = {
   noResume?: boolean;
   /** What is online now, instead of your changes. */
   live?: boolean;
-  /** Text of the announcement bar. */
-  bar?: string;
+  /** The announcement bar, also outside its days. */
+  bar?: boolean;
   items?: Item[];
   /** The contact form in one of its states. */
   form?: ComponentProps<typeof FormLook>['value'];
@@ -165,7 +91,7 @@ function Content({ site, shown }: { site: Site; shown: Shown }) {
     : page.sections;
   return (
     <div className="site" data-move="hover">
-      {bar && <span className="trial-bar">{bar}</span>}
+      {bar && <Announcement site={site} always />}
       {header !== false && !only && <Header site={site} />}
       {header && only && <Header site={site} />}
       <main>

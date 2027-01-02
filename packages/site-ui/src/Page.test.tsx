@@ -113,3 +113,13 @@ test('a long menu keeps six items and puts the rest under More', () => {
   expect(html).toContain('<summary>More</summary>');
   expect(draw('/', s)).not.toContain('<summary>More</summary>');
 });
+
+test('the announcement comes and goes on its days', () => {
+  const bar = { text: 'Talk on Friday', href: '/projects', from: null, until: null };
+  const on = (more: object) =>
+    draw('/projects', site({}, { today: '2027-03-05', announcement: { ...bar, ...more } }));
+  expect(on({})).toContain('Talk on Friday');
+  expect(on({ from: '2027-03-05', until: '2027-03-05' })).toContain('Talk on Friday');
+  expect(on({ from: '2027-03-06' })).not.toContain('Talk on Friday');
+  expect(on({ until: '2027-03-04' })).not.toContain('Talk on Friday');
+});

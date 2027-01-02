@@ -1,8 +1,7 @@
-import { schemas } from '@portfolio/content';
+import { closest, contrast, enough, schemas, themes, unreadable } from '@portfolio/content';
 import { beforeEach, expect, test } from 'vitest';
 import { sample } from '../../../../packages/content/src/sample.ts';
 import { makeFile, readFile } from './backupFile.ts';
-import { closest, contrast, enough, unreadable } from './contrast.ts';
 import { differencesOf } from './differences.ts';
 import { merged, nameFor } from './names.ts';
 import {
@@ -23,7 +22,6 @@ import {
   undo,
   withInside,
 } from './store.ts';
-import { themes } from './themes.ts';
 import type { Item, Media } from './types.ts';
 
 const start = () => {

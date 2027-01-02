@@ -102,6 +102,11 @@ export function renderSite(site: Site, { address, tags }: Options): Ready {
       content
         ? `<meta ${name.startsWith('og:') ? 'property' : 'name'}="${name}" content="${safe(`${content}`)}">`
         : '';
+    // Another font pair needs none of the two fonts that are asked for early.
+    const loads =
+      site.fonts === 'hedvig-instrument'
+        ? tags
+        : tags.replace(/<link rel="preload"[^>]*as="font"[^>]*>\n?/g, '');
     const head = [
       '<meta charset="utf-8">',
       '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -123,7 +128,7 @@ export function renderSite(site: Site, { address, tags }: Options): Ready {
           ]
         : []),
       `<link rel="icon" href="${safe(site.icon ?? '/icon.svg')}">`,
-      tags,
+      loads,
       about.length
         ? `<script type="application/ld+json">${json({ '@context': 'https://schema.org', '@graph': about })}</script>`
         : '',

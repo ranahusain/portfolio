@@ -1,7 +1,8 @@
 import type { Go, Picture, SiteSection } from '@portfolio/content';
-import { type ReactNode, useState } from 'react';
-import { Button, Photo, TextLink, Titled, videoOf, Words } from './parts.tsx';
+import type { ReactNode } from 'react';
+import { Button, Photo, TextLink, Titled, Words } from './parts.tsx';
 import { Section } from './Section.tsx';
+import { Player } from './Video.tsx';
 
 /** The 12 sections that can be added to any page. Each has two or three layouts. */
 
@@ -247,45 +248,13 @@ function Cards({ s }: { s: Of<'cards'> }) {
 
 /** Nothing comes from the video service before someone presses play. */
 function Video({ s }: { s: Of<'video'> }) {
-  const [playing, setPlaying] = useState(false);
-  const { from, href, player } = videoOf(s.address);
-  const inside = (
-    <>
-      {s.cover && <Photo picture={s.cover} sizes="(width < 1280px) 100vw, 1280px" />}
-      <span className="play">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M6 3.5 20 12 6 20.5Z" />
-        </svg>
-      </span>
-    </>
-  );
   return (
     <Section look={s} name={`added video-${s.layout}`}>
       <div className="added-words">
         <Heading text={s.title} big />
         {s.text && <p className="soft">{s.text}</p>}
       </div>
-      <div className="added-words">
-        <div className="video">
-          {playing && player ? (
-            <iframe
-              src={player}
-              title={s.title}
-              allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-              allowFullScreen
-            />
-          ) : player ? (
-            <button type="button" aria-label={`Play “${s.title}”`} onClick={() => setPlaying(true)}>
-              {inside}
-            </button>
-          ) : (
-            <a href={href} rel="noopener" aria-label={`Watch “${s.title}”`}>
-              {inside}
-            </a>
-          )}
-        </div>
-        {from && <p className="t-small soft">Opens from {from} only after you press play.</p>}
-      </div>
+      <Player title={s.title} address={s.address} cover={s.cover} />
     </Section>
   );
 }

@@ -1,8 +1,9 @@
 import type { z } from 'zod';
-import { dateOrder, dateText, rangeText } from './dates.ts';
+import { dateOrder, dateText, dayIn, rangeText } from './dates.ts';
 import type { Link } from './fields.ts';
 import type { Kind } from './kinds.ts';
 import { type Block, type Content, schemas } from './schemas.ts';
+import { themeCss } from './theme.ts';
 
 /** A saved item. The database gives these, and so do the tests. */
 export type Row = {
@@ -314,18 +315,23 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
         // Without a date there is no place for it on the line.
         const milestones = all('milestone')
           .flatMap((m) => (m.date ? [{ ...m, date: m.date }] : []))
-          .filter((m) => s.display !== 'key-first' || m.key)
           .sort((a, b) => dateOrder(a.date) - dateOrder(b.date))
           .map((m) => ({
             year: m.date.year,
             when: dateText(m.date),
             short: dateText(m.date, 'short'),
+            order: dateOrder(m.date),
             title: m.title,
+            text: m.text,
+            photo: picture(m.photo),
+            key: m.key,
             href: address(m.link),
           }));
         const { heading, display } = s;
+        // Without key moments there is nothing to begin with, so all of them show.
+        const keyFirst = display === 'key-first' && milestones.some((m) => m.key);
         return milestones.length
-          ? { ...look, type: s.type, heading, byYear: display === 'by-year', milestones }
+          ? { ...look, type: s.type, heading, byYear: display === 'by-year', keyFirst, milestones }
           : null;
       }
       case 'recognition': {
@@ -335,6 +341,9 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
         const datesOf = (a: Item<'award'>) =>
           (a.terms.length ? a.terms : [a.date].filter(given)).map((d) => dateText(d));
         // The large card already tells about this one.
+        /** After this month visitors don't see it any more. */
+        const until = (a: Item<'award'>) =>
+          a.expires ? dateOrder(a.expires) + (a.expires.month || a.expires.season ? 0 : 12) : null;
         const others = all('award').filter((a) => !(highlight && a.id === award?.item));
         const shown = others.flatMap((a) => {
           const found = a.proofPublic ? picture(a.proof) : null;
@@ -347,6 +356,7 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
                   from,
                   text: a.text,
                   href: address(a.link),
+                  until: until(a),
                   picture: found,
                 },
               ]
@@ -361,6 +371,7 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
                 return {
                   text: [a.title, a.result, a.by, ...datesOf(a)].filter(Boolean).join(', '),
                   href: address(a.link),
+                  until: until(a),
                 };
               }),
           }))
@@ -499,7 +510,7 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
 
   /* Case studies */
 
-  const block = (b: Block) => {
+  const block = (b: Block, from: string) => {
     switch (b.type) {
       case 'big-picture': {
         const found = shot(b.picture);
@@ -517,7 +528,10 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
         return found.length ? { ...b, buttons: found } : null;
       }
       case 'next-project': {
-        const next = projectOf(b.project);
+        const at = projects.findIndex((p) => p.id === from);
+        // Without a choice, the next one that has a case study. After the last comes the first.
+        const after = [...projects.slice(at + 1), ...projects.slice(0, Math.max(at, 0))];
+        const next = b.project ? projectOf(b.project) : after.find((p) => p.href);
         return next?.href ? { ...b, project: { name: next.name, href: next.href } } : null;
       }
       default:
@@ -536,7 +550,7 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
       searchable: found.searchable,
       blocks: found.blocks
         .filter((b) => !b.hidden)
-        .map(block)
+        .map((b) => block(b, p.id))
         .filter(given),
     };
   });
@@ -547,6 +561,9 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
   const footer = one('footer');
   const settings = one('settings');
   const movement = one('movement');
+  const bar = one('announcement');
+  const themes = all('theme');
+  const theme = themes.find((t) => t.inUse) ?? themes[0];
   const email = all('social-link').find((s) => s.link.to === 'email');
   return {
     name: settings.siteName,
@@ -556,6 +573,16 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
     /** Where else this person is, for search engines. */
     profiles: all('social-link').flatMap((s) => (s.link.to === 'web' ? [s.link.address] : [])),
     status: settings.status,
+    /** The day these pages were made. The browser then looks what day it is now. */
+    today: dayIn(settings.timeZone),
+    timeZone: settings.timeZone,
+    announcement:
+      bar.show && bar.text
+        ? { text: bar.text, href: address(bar.link), from: bar.from, until: bar.until }
+        : null,
+    /** Styles for the chosen theme. Empty for the original look. */
+    theme: themeCss(theme),
+    fonts: theme?.fonts ?? 'hedvig-instrument',
     backSoon: settings.backSoon,
     notFound: { ...settings.notFound, button: go(settings.notFound.button) },
     email: email ? address(email.link) : null,
@@ -573,7 +600,12 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
       left: footer.left,
       right: footer.right,
       year: footer.year,
-      links: goes(footer.links),
+      links: [
+        ...goes(footer.links),
+        ...(footer.social
+          ? goes(all('social-link').map(({ name, link }) => ({ text: name, link })))
+          : []),
+      ],
     },
     movement,
     pages,

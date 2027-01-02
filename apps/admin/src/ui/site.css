@@ -37,11 +37,3 @@
   inset: 0;
   z-index: 9;
 }
-.trial-bar {
-  display: block;
-  background: var(--color-forest);
-  padding: 14px 20px;
-  color: #f4f6ee;
-  text-align: center;
-  text-decoration: underline;
-}

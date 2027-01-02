@@ -62,7 +62,8 @@ export function useOnTimeline() {
     const linked = itemsOf(draft, 'milestone').find((m) => m.data.from?.item === item.id);
     if (on && !linked) {
       const { start, date } = item.data as { start?: unknown; date?: unknown };
-      add('milestone', { title, date: start ?? date ?? null, from: { item: item.id } });
+      const type = item.kind === 'role' ? 'work' : item.kind;
+      add('milestone', { title, type, date: start ?? date ?? null, from: { item: item.id } });
     }
     if (!on && linked) act.remove([linked as Item]);
   };

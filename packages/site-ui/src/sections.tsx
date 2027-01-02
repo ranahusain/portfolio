@@ -1,4 +1,4 @@
-import type { Site, SiteSection } from '@portfolio/content';
+import { monthOrder, type Site, type SiteSection } from '@portfolio/content';
 import { useEffect, useState } from 'react';
 import { Added } from './Added.tsx';
 import { ContactForm } from './ContactForm.tsx';
@@ -9,6 +9,7 @@ import { Anchor, Button, Photo, TextLink, Words } from './parts.tsx';
 import { Section } from './Section.tsx';
 import { Skills } from './Skills.tsx';
 import { Timeline } from './Timeline.tsx';
+import { useToday } from './today.ts';
 
 type Of<T extends SiteSection['type']> = Extract<SiteSection, { type: T }>;
 
@@ -184,8 +185,14 @@ function Experience({ s }: { s: Of<'experience'> }) {
   );
 }
 
-function Recognition({ s }: { s: Of<'recognition'> }) {
-  const { highlight, shown, groups } = s;
+function Recognition({ s, site }: { s: Of<'recognition'>; site: Site }) {
+  const now = monthOrder(useToday(site));
+  const valid = (a: { until: number | null }) => !a.until || a.until >= now;
+  const { highlight } = s;
+  const shown = s.shown.filter(valid);
+  const groups = s.groups
+    .map((g) => ({ ...g, awards: g.awards.filter(valid) }))
+    .filter((g) => g.awards.length);
   // Every certificate opens large, and the arrows go from one to the next.
   const slots = [
     ...(highlight?.photo ? [{ picture: highlight.photo, caption: highlight.title }] : []),
@@ -312,13 +319,13 @@ export function AnySection({ s, site }: { s: SiteSection; site: Site }) {
     case 'project-pair':
       return <ProjectPair s={s} />;
     case 'skills':
-      return <Skills s={s} movement={site.movement} />;
+      return <Skills s={s} site={site} />;
     case 'experience':
       return <Experience s={s} />;
     case 'timeline':
-      return <Timeline s={s} />;
+      return <Timeline s={s} site={site} />;
     case 'recognition':
-      return <Recognition s={s} />;
+      return <Recognition s={s} site={site} />;
     case 'gallery':
       return <Gallery s={s} />;
     case 'contact':

@@ -1,6 +1,6 @@
-import type { Item } from './types.ts';
+import type { Content } from './schemas.ts';
 
-export type Colours = Item<'theme'>['data']['colours'];
+export type Colours = Content<'theme'>['colours'];
 export type ColourName = keyof Colours;
 
 export const colourNames: [name: ColourName, text: string, use: string][] = [

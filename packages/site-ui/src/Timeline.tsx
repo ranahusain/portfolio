@@ -1,5 +1,8 @@
-import type { SiteSection } from '@portfolio/content';
+import { monthOrder, type Site, type SiteSection } from '@portfolio/content';
+import { useState } from 'react';
+import { Photo } from './parts.tsx';
 import { Section } from './Section.tsx';
+import { useToday } from './today.ts';
 
 /** How far the line runs on past its first and last leaf, so its ends stay out of sight. */
 const past = 6;
@@ -63,6 +66,8 @@ function ByYear({ s }: { s: Line }) {
                 {g.items.map((m) => (
                   <li key={`${m.when} ${m.title}`}>
                     {m.href ? <a href={m.href}>{m.title}</a> : m.title}
+                    {m.text && <p className="soft">{m.text}</p>}
+                    {m.photo && <Photo picture={m.photo} sizes="260px" />}
                   </li>
                 ))}
               </ul>
@@ -74,9 +79,12 @@ function ByYear({ s }: { s: Line }) {
   );
 }
 
-export function Timeline({ s }: { s: Line }) {
+export function Timeline({ s, site }: { s: Line; site: Site }) {
+  const [all, setAll] = useState(!s.keyFirst);
+  const now = monthOrder(useToday(site));
   if (s.byYear) return <ByYear s={s} />;
-  const rows = lines(s.milestones);
+  const rows = lines(all ? s.milestones : s.milestones.filter((m) => m.key));
+  const more = s.keyFirst && s.milestones.some((m) => !m.key);
   return (
     <Section look={s} name="timeline">
       <h2 className="t-h1">{s.heading}</h2>
@@ -98,13 +106,14 @@ export function Timeline({ s }: { s: Line }) {
             <ol start={n * (rows[0]?.length ?? 0) + 1}>
               {row.map((m, i) => (
                 <li key={`${m.when} ${m.title}`} style={{ '--i': i }}>
-                  <span className="leaf" />
+                  <span className="leaf" data-later={m.order > now || undefined} />
                   <div>
                     <h3 className="t-h3">
                       <span className="when-short">{m.short}</span>
                       <span className="when-long">{m.when}</span>
                     </h3>
                     <p>{m.href ? <a href={m.href}>{m.title}</a> : m.title}</p>
+                    {m.text && <p className="soft">{m.text}</p>}
                   </div>
                 </li>
               ))}
@@ -112,6 +121,11 @@ export function Timeline({ s }: { s: Line }) {
           </div>
         </div>
       ))}
+      {more && (
+        <button type="button" className="button button-second more" onClick={() => setAll(!all)}>
+          {all ? 'Show key moments only' : `Show all ${s.milestones.length}`}
+        </button>
+      )}
     </Section>
   );
 }

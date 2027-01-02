@@ -165,8 +165,51 @@
   margin-block: 14px;
   transform: rotate(90deg);
 }
-.diagram-circle {
-  flex-wrap: wrap;
+/* Where there is room, the boxes stand on a ring. */
+@media (width >= 1024px) {
+  .diagram-circle {
+    --turn: calc(360deg * var(--i) / var(--n) - 90deg);
+    position: relative;
+    display: block;
+    max-width: 1160px;
+    height: 760px;
+    margin-inline: auto;
+  }
+  .diagram-circle > li {
+    --turn: calc(360deg * var(--i) / var(--n) - 90deg);
+    position: absolute;
+    left: calc(50% + 38% * cos(var(--turn)));
+    top: calc(50% + 38% * sin(var(--turn)));
+    translate: -50% -50%;
+  }
+  .diagram-circle .diagram-box {
+    width: 250px;
+    padding: 26px 28px;
+    border-radius: 44px 10px;
+  }
+  .diagram-circle .diagram-arrow {
+    rotate: calc(var(--turn) + 90deg);
+  }
+  .diagram-again {
+    display: none;
+  }
+}
+@media (width < 1024px) {
+  .diagram-circle {
+    flex-direction: column;
+    align-items: center;
+  }
+  .diagram-circle .diagram-box {
+    flex: none;
+    width: min(100%, 620px);
+  }
+  .diagram-circle .diagram-arrow {
+    margin-block: 14px;
+    transform: rotate(90deg);
+  }
+  .diagram-circle .diagram-arrow:first-child {
+    display: none;
+  }
 }
 
 .story-decisions {
@@ -282,6 +325,143 @@
 .story-next .next-link {
   padding-top: 32px;
   border-top: 1.5px solid var(--line);
+}
+
+/* The other layouts of the blocks. The first one of each kind is above. */
+.story-chapter.is-centred,
+.story-quote.is-centred,
+.story-buttons.is-centred {
+  text-align: center;
+}
+.is-centred :is(.t-lead, blockquote) {
+  margin-inline: auto;
+}
+.is-centred :is(.t-label, .buttons) {
+  justify-content: center;
+}
+.story-text.is-one-column,
+.story-list.is-one-column,
+.story-list.is-across,
+.story-list.is-columns {
+  display: block;
+  padding-right: var(--edge);
+}
+.story-text.is-one-column > * {
+  max-width: 760px;
+}
+.is-one-column .story-words,
+.story-list:is(.is-across, .is-columns) .story-items {
+  margin-top: 40px;
+}
+.story-list:is(.is-across, .is-columns) .story-items {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 36px 48px;
+}
+.story-list.is-across li {
+  flex-direction: column;
+}
+.story-picture.is-wide figure {
+  max-width: none;
+  margin-inline: calc(var(--edge) * -1);
+}
+.story-picture.is-wide .story-main {
+  border-radius: 0;
+}
+.story-picture.is-wide figcaption {
+  margin-inline: var(--edge);
+}
+.story-picture.is-small figure {
+  max-width: 720px;
+}
+.is-stacked .story-pair,
+.story-solved.is-stacked {
+  grid-template-columns: minmax(0, 1fr);
+}
+.story-solved.is-stacked > div {
+  max-width: 760px;
+}
+.is-stacked .story-pair {
+  justify-items: center;
+}
+.is-stacked .story-pair .story-main {
+  width: auto;
+  max-width: 100%;
+  max-height: 860px;
+}
+.is-steps .story-phones {
+  align-items: flex-start;
+}
+/* A box in the colour of the page still looks like a box. */
+.section[data-tone="paper"] .diagram-box[data-tone="paper"],
+.section[data-tone="mist"] .diagram-box[data-tone="mist"] {
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+.is-steps .story-screen:nth-child(even) {
+  margin-top: 64px;
+}
+.story-decisions.is-list .story-columns {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 760px;
+}
+.story-buttons.is-player .added-words {
+  margin-top: 32px;
+}
+.story-next.is-card {
+  --top: 64px;
+}
+.story-next.is-card .next-link {
+  width: fit-content;
+  max-width: 100%;
+  padding: 32px 44px;
+  border: 0;
+  border-radius: var(--leaf-card);
+  background: var(--color-sage-light);
+  color: var(--color-ink);
+}
+@media (width >= 1024px) {
+  .story-beside.is-swapped {
+    grid-template-columns: minmax(0, 800fr) minmax(0, 400fr);
+  }
+  .is-swapped .story-beside-text {
+    order: 2;
+  }
+  .story-beside.is-swapped .story-bleed {
+    margin-left: -160px;
+  }
+  .story-beside.is-one-column {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .is-one-column .story-beside-text {
+    max-width: 760px;
+    padding-top: 0;
+  }
+  .is-one-column .story-bleed {
+    width: 100%;
+  }
+  .story-text.is-swapped > h2 {
+    order: 2;
+  }
+  .story-results.is-beside,
+  .story-code.is-beside {
+    display: grid;
+    grid-template-columns: minmax(0, 480fr) minmax(0, 720fr);
+    gap: 24px 80px;
+    align-items: start;
+  }
+  .story-results.is-beside dl {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    margin-top: 0;
+  }
+  .story-results.is-beside .t-lead {
+    margin-top: 0;
+  }
+  .story-code.is-beside pre {
+    margin-top: 0;
+  }
+  .story-code.is-beside pre:only-child {
+    grid-column: 1 / -1;
+  }
 }
 
 /* All projects and gallery */

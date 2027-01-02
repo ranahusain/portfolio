@@ -6,7 +6,8 @@
   --line: var(--color-line-soft);
   --k: 1;
   position: relative;
-  padding: calc(var(--top, 110px) * var(--k)) var(--edge) calc(var(--bottom, 110px) * var(--k));
+  padding: calc(var(--top, 110px) * var(--k) * var(--spread, 1)) var(--edge)
+    calc(var(--bottom, 110px) * var(--k) * var(--spread, 1));
   overflow-x: clip;
 }
 [data-space="small"] {
@@ -446,7 +447,7 @@
   top: -40px;
   width: 70.3%;
 }
-.stack img {
+.stack :is(img, svg) {
   display: block;
   width: 100%;
   height: auto;
@@ -580,6 +581,20 @@
 .timeline li:nth-child(even) > div {
   bottom: auto;
   top: 74px;
+}
+/* Still to come. */
+.timeline .leaf[data-later] {
+  border: 2.5px solid var(--accent);
+  background: none;
+}
+.timeline .more {
+  margin-bottom: 110px;
+}
+.years li .photo {
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  margin-top: 8px;
 }
 /* Many milestones on a small laptop. */
 @media (1024px <= width < 1340px) {
@@ -1437,7 +1452,7 @@
     margin-left: -18px;
     margin-top: 0;
   }
-  .stack img {
+  .stack :is(img, svg) {
     margin-top: -14px;
   }
   .layers h3 {

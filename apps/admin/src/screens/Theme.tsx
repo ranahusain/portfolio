@@ -17,7 +17,20 @@ import {
   usePhone,
   useToast,
 } from '@portfolio/admin-ui';
-import { schemas } from '@portfolio/content';
+import {
+  type ColourName,
+  type Colours,
+  closest,
+  colourNames,
+  contrast,
+  enough,
+  fromHsv,
+  onForest,
+  schemas,
+  themes,
+  toHsv,
+  unreadable,
+} from '@portfolio/content';
 import {
   Bookmark,
   CircleCheck,
@@ -31,21 +44,8 @@ import {
 } from 'lucide-react';
 import { type PointerEvent, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import {
-  type ColourName,
-  type Colours,
-  closest,
-  colourNames,
-  contrast,
-  enough,
-  fromHsv,
-  onForest,
-  toHsv,
-  unreadable,
-} from '../store/contrast.ts';
 import { dayText } from '../store/names.ts';
 import { add, edit, getState, itemsOf, setAt, today, undo, useStore } from '../store/store.ts';
-import { themes } from '../store/themes.ts';
 import type { Item } from '../store/types.ts';
 import { useActions } from '../ui/actions.ts';
 import { Editor, ItemFoot, ItemStatus, PhonePreview } from '../ui/Editor.tsx';
@@ -439,7 +439,7 @@ function Shape({ theme }: { theme: Theme }) {
           wide
           value={data.shadow}
           options={[
-            ['none', 'None'],
+            ['flat', 'None'],
             ['soft', 'Soft'],
             ['stronger', 'Stronger'],
           ]}

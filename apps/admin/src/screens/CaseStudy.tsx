@@ -50,7 +50,7 @@ import {
   Smartphone,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { linkText, titleOf } from '../store/names.ts';
 import {
@@ -78,6 +78,7 @@ import {
   TonePick,
 } from '../ui/fields.tsx';
 import { Saved, Screen } from '../ui/Layout.tsx';
+import { drawings, PicturePick } from '../ui/pictures.tsx';
 import { type Device, SiteFrame } from '../ui/SiteFrame.tsx';
 import { VideoAddress } from '../ui/sectionForms.tsx';
 import { PageSettings } from './Pages.tsx';
@@ -100,6 +101,77 @@ const types: Record<Type, [name: string, icon: LucideIcon]> = {
   video: ['Video', Play],
   buttons: ['Buttons', RectangleHorizontal],
   'next-project': ['Next project', ChevronRight],
+};
+const pic = drawings;
+const layouts: Record<Type, readonly (readonly [string, string, ReactNode])[]> = {
+  heading: [
+    ['left', 'Left', pic.none],
+    ['centred', 'Centred', pic.middle],
+  ],
+  text: [
+    ['beside', 'Beside', pic.columns],
+    ['swapped', 'Swapped', pic.columns],
+    ['one-column', 'One column', pic.text],
+  ],
+  'big-picture': [
+    ['normal', 'Normal', pic.wide],
+    ['wide', 'Edge to edge', pic.full],
+    ['small', 'Smaller', pic.small],
+  ],
+  'two-pictures': [
+    ['overlap', 'Phone on top', pic.overlap],
+    ['same', 'Side by side', pic.two],
+    ['stacked', 'Stacked', pic.stacked],
+  ],
+  'phone-pictures': [
+    ['row', 'In a row', pic.three],
+    ['steps', 'Up and down', pic.uneven],
+  ],
+  facts: [
+    ['beside', 'Beside', pic.columns],
+    ['columns', 'Columns', pic.thirds],
+  ],
+  quote: [
+    ['large', 'Left', pic.text],
+    ['centred', 'Centred', pic.middle],
+  ],
+  steps: [
+    ['down', 'Going down', pic.down],
+    ['across', 'Going across', pic.stem],
+  ],
+  decisions: [
+    ['columns', 'Columns', pic.thirds],
+    ['list', 'List', pic.text],
+  ],
+  diagram: [
+    ['row', 'In a row', pic.stem],
+    ['column', 'In a column', pic.down],
+    ['circle', 'In a circle', pic.ring],
+  ],
+  'problem-solution': [
+    ['beside', 'Beside', pic.columns],
+    ['stacked', 'Stacked', pic.text],
+  ],
+  results: [
+    ['under', 'Numbers under', pic.thirds],
+    ['beside', 'Numbers beside', pic.columns],
+  ],
+  code: [
+    ['under', 'Under the heading', pic.wide],
+    ['beside', 'Beside it', pic.left],
+  ],
+  video: [
+    ['button', 'A button', pic.none],
+    ['player', 'In the page', pic.wide],
+  ],
+  buttons: [
+    ['left', 'Left', pic.none],
+    ['centred', 'Centred', pic.middle],
+  ],
+  'next-project': [
+    ['line', 'A line', pic.none],
+    ['card', 'A card', pic.small],
+  ],
 };
 const nameOf = (b: Block) => ('heading' in b && b.heading) || types[b.type][0];
 const make = (parts: object[]): Block[] => schemas['case-study'].parse({ blocks: parts }).blocks;
@@ -126,7 +198,7 @@ const outline = (blocks: Block[]) =>
   blocks.map((b) => ({
     type: b.type,
     background: b.background,
-    ...('layout' in b && { layout: b.layout }),
+    layout: b.layout,
   }));
 type Template = { name: string; blocks: object[] };
 const templateOf = (prefs: Record<string, string | boolean>): Template | null =>
@@ -304,18 +376,6 @@ function Fields({ b, block, at }: { b: Bound; block: Block; at: string }) {
           {long('intro', 'Intro', 70)}
           <Group label="Boxes, joined in this order">
             <Pairs b={b} path={p('boxes')} noun="box" most={7} />
-          </Group>
-          <Group label="Layout">
-            <Segments
-              name="Layout"
-              wide
-              options={[
-                ['row', 'In a row'],
-                ['column', 'In a column'],
-                ['circle', 'In a circle'],
-              ]}
-              {...b.pick<typeof block.layout>(p('layout'))}
-            />
           </Group>
           <TextField {...b.text(p('note'), 'Small note')} right="Optional" />
         </>
@@ -577,6 +637,13 @@ export function CaseStudy() {
     </div>
   );
   const missing = chosen && !chosen.hidden && lacking(chosen);
+  // The first heading is the title of the page, with its own place. Without a picture there is nothing to swap.
+  const picks =
+    chosen &&
+    !(at === 0 && chosen.type === 'heading') &&
+    layouts[chosen.type].filter(
+      ([v]) => v !== 'swapped' || (chosen.type === 'text' && chosen.picture),
+    );
   const settings = chosen && (
     <>
       <div className="flex items-center justify-between">
@@ -597,6 +664,9 @@ export function CaseStudy() {
         </Notice>
       )}
       <Fields key={at} b={b} block={chosen} at={`blocks.${at}`} />
+      {picks && (
+        <PicturePick label="Layout" choices={picks} {...b.pick<string>(`blocks.${at}.layout`)} />
+      )}
       <TonePick value={chosen.background} onChange={(t) => b.set(`blocks.${at}.background`, t)} />
     </>
   );

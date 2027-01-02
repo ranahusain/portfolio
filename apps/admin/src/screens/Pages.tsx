@@ -146,7 +146,7 @@ export function PageSettings({ item }: { item: PageItem }) {
         hint={
           fixed
             ? 'This page always has the same address.'
-            : `Visitors will see yoursite.com${base}${slug}`
+            : `Visitors will see ${location.host}${base}${slug}`
         }
         wrong={
           taken

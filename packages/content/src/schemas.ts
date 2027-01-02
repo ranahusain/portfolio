@@ -207,7 +207,13 @@ const section = z.discriminatedUnion('type', [
 
 const base = { hidden: off, background: tone.default('paper') };
 const block = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('heading'), heading: mustText(70), lead: text(220), ...base }),
+  z.strictObject({
+    type: z.literal('heading'),
+    heading: mustText(70),
+    lead: text(220),
+    layout: oneOf('left', 'centred'),
+    ...base,
+  }),
   z.strictObject({
     type: z.literal('text'),
     heading: text(70),
@@ -215,30 +221,35 @@ const block = z.discriminatedUnion('type', [
     text: mustText(1200),
     note: text(120),
     picture: picture.nullable().default(null),
+    layout: oneOf('beside', 'swapped', 'one-column'),
     ...base,
   }),
   z.strictObject({
     type: z.literal('big-picture'),
     picture: picture.nullable().default(null),
     caption: text(120),
+    layout: oneOf('normal', 'wide', 'small'),
     ...base,
   }),
   z.strictObject({
     type: z.literal('two-pictures'),
     pictures: list(picture, 2),
     caption: text(120),
+    layout: oneOf('overlap', 'same', 'stacked'),
     ...base,
   }),
   z.strictObject({
     type: z.literal('phone-pictures'),
     pictures: list(picture, 4),
     caption: text(120),
+    layout: oneOf('row', 'steps'),
     ...base,
   }),
   z.strictObject({
     type: z.literal('facts'),
     heading: text(70),
     facts: list(titled(40, 200), 12),
+    layout: oneOf('beside', 'columns'),
     ...base,
   }),
   z.strictObject({
@@ -246,18 +257,21 @@ const block = z.discriminatedUnion('type', [
     quote: mustText(240),
     name: mustText(40),
     role: text(60),
+    layout: oneOf('large', 'centred'),
     ...base,
   }),
   z.strictObject({
     type: z.literal('steps'),
     heading: text(70),
     steps: list(titled(30, 110), 7),
+    layout: oneOf('down', 'across'),
     ...base,
   }),
   z.strictObject({
     type: z.literal('decisions'),
     heading: mustText(40),
     decisions: list(titled(40, 160), 3),
+    layout: oneOf('columns', 'list'),
     ...base,
   }),
   z.strictObject({
@@ -273,6 +287,7 @@ const block = z.discriminatedUnion('type', [
     type: z.literal('problem-solution'),
     problem: mustText(400),
     solution: mustText(400),
+    layout: oneOf('beside', 'stacked'),
     ...base,
   }),
   z.strictObject({
@@ -280,6 +295,7 @@ const block = z.discriminatedUnion('type', [
     heading: mustText(40),
     text: text(400),
     numbers: list(z.strictObject({ number: mustText(12), label: mustText(60) }), 6),
+    layout: oneOf('under', 'beside'),
     ...base,
   }),
   z.strictObject({
@@ -287,23 +303,27 @@ const block = z.discriminatedUnion('type', [
     heading: text(70),
     code: mustText(3000),
     language: text(20),
+    layout: oneOf('under', 'beside'),
     ...base,
   }),
   z.strictObject({
     type: z.literal('video'),
     title: mustText(70),
     address: must(video),
+    layout: oneOf('button', 'player'),
     ...base,
   }),
   z.strictObject({
     type: z.literal('buttons'),
     heading: text(40),
     buttons: list(button, 3),
+    layout: oneOf('left', 'centred'),
     ...base,
   }),
   z.strictObject({
     type: z.literal('next-project'),
     project: ref('project').nullable().default(null),
+    layout: oneOf('line', 'card'),
     ...base,
   }),
 ]);
@@ -500,6 +520,8 @@ export const schemas = {
     // Adds the current year after the right text.
     year: on,
     links: list(z.strictObject({ text: mustText(24), link }), 10),
+    /** Shows the social links beside the text. */
+    social: off,
   }),
   'social-link': z.strictObject({ name: mustText(24), link }),
   announcement: z.strictObject({
@@ -529,7 +551,8 @@ export const schemas = {
     size: oneOf('normal', 'smaller', 'larger'),
     corners: oneOf('leaf', 'soft', 'square'),
     cornerStrength: oneOf('medium', 'small', 'large'),
-    shadow: oneOf('none', 'soft', 'stronger'),
+    // Themes saved before the website could read them say "none" for the soft shadow it always had.
+    shadow: z.preprocess((v) => (v === 'none' ? 'soft' : v), oneOf('soft', 'flat', 'stronger')),
     space: oneOf('normal', 'tighter', 'wider'),
   }),
   movement: z.strictObject({

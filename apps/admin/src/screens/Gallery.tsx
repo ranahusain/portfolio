@@ -589,7 +589,7 @@ function AlbumForm({ album }: { album: Album }) {
       <TextField
         label="Page address"
         value={slug}
-        hint={`yoursite.com/gallery/${album.slug}`}
+        hint={`${location.host}/gallery/${album.slug}`}
         wrong={
           taken
             ? 'Another album has this address.'

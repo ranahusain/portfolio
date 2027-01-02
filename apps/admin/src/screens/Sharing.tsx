@@ -40,7 +40,7 @@ type Tab = 'pages' | 'site' | 'check';
 /** Every page that people can find or share. */
 export const findable = (draft: Item[]) =>
   allPages(draft).filter((p) => p.kind !== 'page' || (p as Item<'page'>).data.use !== 'not-found');
-const siteAddress = 'yoursite.com';
+const siteAddress = location.host;
 const nameOf = (page: PageItem, draft: Item[]) =>
   page.kind === 'page'
     ? (page as Item<'page'>).data.name

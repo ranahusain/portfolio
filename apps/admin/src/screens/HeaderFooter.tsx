@@ -157,6 +157,7 @@ function FooterForm({ item }: { item: Item<'footer'> }) {
         <Toggle {...b.flag('year', 'Add the year', 'It changes by itself every January.')} />
       </Panel>
       <Panel title="Social links">
+        <Toggle {...b.flag('social', 'Show them in the footer')} />
         <ItemList
           items={links}
           on={open}
@@ -202,7 +203,6 @@ function BarForm({ item }: { item: Item<'announcement'> }) {
           show ? 'On. Visitors see it at the top.' : 'Off. Visitors don’t see it.',
         )}
       />
-      <Notice>The website can’t show this bar yet. Your text is kept for later.</Notice>
       <TextField {...b.text('text', 'Text')} placeholder="Open to remote internships" />
       <LinkField value={link} right="Optional" onChange={(v) => b.set('link', v)} />
       <div className="grid grid-cols-2 gap-4">
@@ -220,6 +220,10 @@ function BarForm({ item }: { item: Item<'announcement'> }) {
           onChange={(v) => b.set('until', v || null)}
         />
       </div>
+      <span className="small">
+        After you publish, the bar comes and goes on these days by itself. Without days it always
+        shows.
+      </span>
     </Panel>
   );
 }
@@ -242,7 +246,7 @@ export function HeaderFooter() {
   const only: Shown = {
     only: ['hero'],
     header: true,
-    ...(tab === 'bar' && bar?.data.show && { bar: bar.data.text }),
+    bar: tab === 'bar',
   };
   return (
     <Editor

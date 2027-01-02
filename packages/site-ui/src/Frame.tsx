@@ -1,6 +1,7 @@
 import type { Site } from '@portfolio/content';
 import { type ReactNode, useEffect, useRef, useSyncExternalStore } from 'react';
 import { Anchor, Button, Photo } from './parts.tsx';
+import { useToday } from './today.ts';
 
 function Menu({ site }: { site: Site }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -44,6 +45,20 @@ function Menu({ site }: { site: Site }) {
         </nav>
       </dialog>
     </>
+  );
+}
+
+/** One line above the header. It comes and goes on its days, without publishing again. */
+export function Announcement({ site, always = false }: { site: Site; always?: boolean }) {
+  const today = useToday(site);
+  const bar = site.announcement;
+  if (!bar) return null;
+  const { text, href, from, until } = bar;
+  if (!always && ((from && today < from) || (until && today > until))) return null;
+  return (
+    <aside className="announcement" aria-label="Announcement">
+      {href ? <Anchor href={href}>{text}</Anchor> : text}
+    </aside>
   );
 }
 
@@ -136,10 +151,11 @@ export function Footer({ site }: { site: Site }) {
 /** The kinds of movement that are switched on, for the styles to read. */
 const moves = (m: Site['movement']) =>
   [
+    m.amount !== 'off' && m.smoothScroll && 'smooth',
     m.amount === 'full' && m.holdProjects && 'hold',
     m.amount !== 'off' && m.drawStems && 'stems',
     m.amount !== 'off' && m.openPhotos && 'photos',
-    m.hover && 'hover',
+    m.amount !== 'off' && m.hover && 'hover',
   ]
     .filter(Boolean)
     .join(' ');
@@ -151,6 +167,7 @@ export function Frame({ site, children }: { site: Site; children: ReactNode }) {
       <a href="#content" className="skip button button-main">
         Skip to the content
       </a>
+      <Announcement site={site} />
       <Header site={site} />
       <main id="content" tabIndex={-1}>
         {children}

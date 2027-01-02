@@ -186,7 +186,17 @@ export function Page({ site, path }: { site: Site; path: string }) {
     document.querySelector('meta[name="description"]')?.setAttribute('content', description);
   }, [whole, description]);
 
-  if (site.status === 'back-soon') return <BackSoon site={site} />;
-  if (site.status === 'private') return <PrivatePage site={site} />;
-  return <Frame site={site}>{content}</Frame>;
+  const look = site.theme && <style>{site.theme}</style>;
+  return (
+    <>
+      {look}
+      {site.status === 'back-soon' ? (
+        <BackSoon site={site} />
+      ) : site.status === 'private' ? (
+        <PrivatePage site={site} />
+      ) : (
+        <Frame site={site}>{content}</Frame>
+      )}
+    </>
+  );
 }

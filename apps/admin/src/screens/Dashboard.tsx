@@ -10,7 +10,7 @@ import {
   usePhone,
   useToast,
 } from '@portfolio/admin-ui';
-import { review } from '@portfolio/content';
+import { dateOrder, review } from '@portfolio/content';
 import { ChevronRight, Circle, CircleCheck, Search } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -26,7 +26,7 @@ import {
 } from '../store/names.ts';
 import { pointsOf, totalOf, useNumbers } from '../store/numbers.ts';
 import { backupNow, hasResume, itemsOf, useChanges, useStore } from '../store/store.ts';
-import type { State } from '../store/types.ts';
+import type { Item, State } from '../store/types.ts';
 import { PlaceLink, QuickAdd, Screen, useSheets, useUnread } from '../ui/Layout.tsx';
 
 const clock = new Intl.DateTimeFormat('en', { hour: 'numeric', minute: '2-digit' });
@@ -41,6 +41,15 @@ export function todoOf({ draft, media, resumes }: State): Todo[] {
   const noPicture = project.find((p) => !p.data.screenshot);
   const noLink = project.find((p) => !p.data.links.length);
   const contact = itemsOf(draft, 'contact')[0];
+  // A reminder from a month before.
+  const now = new Date();
+  const month = now.getFullYear() * 12 + now.getMonth() + 1;
+  const left = (a: Item<'award'>) => {
+    const { expires } = a.data;
+    return expires ? expires.year * 12 + (dateOrder(expires) % 100 || 12) - month : 99;
+  };
+  const gone = (a: Item<'award'>) => left(a) < 0;
+  const ending = itemsOf(draft, 'award').filter((a) => !a.hidden && left(a) <= 1);
   const single = (kind: 'hero' | 'about') => {
     const item = itemsOf(draft, kind)[0];
     return Boolean(item && !review(kind, item.data as never).some((p) => p.stops));
@@ -83,6 +92,14 @@ export function todoOf({ draft, media, resumes }: State): Todo[] {
       !noLink,
     ),
     line('Say which hours you can overlap', 'Contact', '/contact', Boolean(contact?.data.overlap)),
+    ...ending.map((a) =>
+      line(
+        `“${a.data.title}” ${gone(a) ? 'has expired' : 'expires soon'}`,
+        'Recognition',
+        pathOf(a as never),
+        false,
+      ),
+    ),
     line('Add photos to the gallery', 'Gallery', '/gallery', itemsOf(draft, 'photo').length > 0),
   ];
 }

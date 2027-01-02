@@ -11,6 +11,8 @@ export type StackOptions = {
   /** How far it turns toward the mouse, in degrees. */
   turn: number;
   open: 'wide' | 'normal' | 'small';
+  /** The colours of another theme. */
+  palette?: Record<string, string>;
 };
 
 const colours: Record<string, string> = {
@@ -45,7 +47,8 @@ function leaf(w: number, d: number, round: number, sharp: number) {
   return s;
 }
 
-export function startStack({ canvas, layers, turn, open }: StackOptions) {
+export function startStack({ canvas, layers, turn, open, palette }: StackOptions) {
+  const tone = (name: string) => palette?.[name] || colours[name] || '#dde5d1';
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setClearColor(0, 0);
   renderer.shadowMap.enabled = true;
@@ -68,13 +71,13 @@ export function startStack({ canvas, layers, turn, open }: StackOptions) {
       clearcoatRoughness: 0.5,
       ...more,
     });
-  const white = paint('#fbfaf4');
-  const pale = paint('#e6ecdd');
-  const sage = paint('#b4c4a4');
-  const moss = paint('#6f8f6a', { roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.2 });
-  const forest = paint('#1f4431', { roughness: 0.42 });
-  const pollen = paint('#e9c25a');
-  const stone = paint('#ddd3bf', { roughness: 0.85, clearcoat: 0 });
+  const white = paint(tone('paper'));
+  const pale = paint(tone('mist'));
+  const sage = paint(tone('sage'));
+  const moss = paint(tone('moss'), { roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.2 });
+  const forest = paint(tone('forest'), { roughness: 0.42 });
+  const pollen = paint(tone('pollen'));
+  const stone = paint(tone('stone'), { roughness: 0.85, clearcoat: 0 });
   const known: Record<string, T.Material> = { paper: white, white, sage, moss, forest, stone };
 
   const add = (to: T.Object3D, shape: T.BufferGeometry, material: T.Material) => {
@@ -178,7 +181,7 @@ export function startStack({ canvas, layers, turn, open }: StackOptions) {
 
   const slabs = layers.map(({ colour, surface }) => {
     const layer = new T.Group();
-    const material = known[colour] ?? paint(colours[colour] ?? '#dde5d1');
+    const material = known[colour] ?? paint(tone(colour));
     slab(layer, [size, size, thick], [1.35, 0.22], material);
     surfaces[surface as Surface]?.(layer);
     group.add(layer);

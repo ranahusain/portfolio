@@ -39,6 +39,11 @@ export function rangeText(start: When | null, end: When | 'now' | null): string 
   return `${sameYear ? months[(start.month ?? 1) - 1] : dateText(start)} to ${dateText(end)}`;
 }
 
+/** The day it is now in a time zone, such as "2027-06-01". */
+export const dayIn = (timeZone: string) => new Date().toLocaleDateString('en-CA', { timeZone });
+/** The same for months, to compare with dateOrder. */
+export const monthOrder = (day: string) => Number(day.slice(0, 4)) * 100 + Number(day.slice(5, 7));
+
 /** For sorting. A year alone comes first in its year. */
 export function dateOrder(d: When): number {
   const month = d.month ?? (d.season ? seasons.indexOf(d.season) * 3 + 3 : 0);

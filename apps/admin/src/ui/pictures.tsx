@@ -62,6 +62,47 @@ export const drawings = {
       <Lines of={[60, 80]} />
     </span>
   ),
+  middle: (
+    <span className="flex flex-1 flex-col items-center justify-center gap-1">
+      <span className="h-[7px] w-3/4 rounded bg-[#d9dfd0]" />
+      <span className="h-[5px] w-1/2 rounded bg-[#d9dfd0]" />
+    </span>
+  ),
+  full: (
+    <span className="-mx-2 flex flex-1 self-stretch">
+      <Block />
+    </span>
+  ),
+  small: (
+    <span className="flex flex-1 justify-center self-stretch px-3 py-1">
+      <Block />
+    </span>
+  ),
+  overlap: (
+    <span className="relative flex flex-1 self-stretch pr-3">
+      <Block />
+      <span className="absolute right-0 bottom-0 h-3/4 w-4 rounded bg-moss" />
+    </span>
+  ),
+  stacked: (
+    <span className="flex flex-1 flex-col gap-1 self-stretch">
+      <Block />
+      <Block />
+    </span>
+  ),
+  uneven: (
+    <span className="flex flex-1 items-start gap-1 self-stretch *:h-3/4 *:flex-1 *:rounded *:bg-sage">
+      <span />
+      <span className="self-end" />
+      <span />
+    </span>
+  ),
+  ring: (
+    <span className="mx-auto flex size-9 items-center justify-between rounded-full border-2 border-moss *:-mx-1.5 *:bg-moss">
+      <span className="leaf" />
+      <span className="leaf" />
+    </span>
+  ),
 } satisfies Record<string, ReactNode>;
 export type Drawing = keyof typeof drawings;
 

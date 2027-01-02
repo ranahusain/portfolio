@@ -6,10 +6,10 @@ import {
   pointers,
   review,
   schemas,
+  unreadable,
 } from '@portfolio/content';
 import { useSyncExternalStore } from 'react';
 import { ask, nameOf, Refusal } from './api.ts';
-import { unreadable } from './contrast.ts';
 import { keepOwn, keepWaiting, type Own, readOwn, readWaiting } from './keep.ts';
 import { at, put, same } from './paths.ts';
 import { type Published, publishAll } from './publish.ts';
@@ -755,8 +755,27 @@ export function edit<K extends Kind>(id: string, how: (data: Content<K>) => Cont
   const edited = { ...state.edited, [id]: today() };
   change({ draft, edited }, mark && `${id}:${mark}`);
 }
-export const setAt = (id: string, path: string, value: unknown) =>
-  edit(id, (data) => put(data, path, value), path);
+export function setAt(id: string, path: string, value: unknown) {
+  const item = find(state.draft, id);
+  // A milestone that repeats a job, a project or an award keeps the same words and date.
+  const repeats = ['title', 'name', 'start', 'date'].includes(path);
+  const followers =
+    item && repeats && ['role', 'project', 'award'].includes(item.kind)
+      ? itemsOf(state.draft, 'milestone').filter((m) => m.data.from?.item === id)
+      : [];
+  if (!followers.length) return edit(id, (data) => put(data, path, value), path);
+  const was = at(item?.data, path);
+  const to = path === 'name' ? 'title' : path === 'start' ? 'date' : path;
+  const draft = state.draft.map((i) => {
+    if (i.id === id) return { ...i, data: put(i.data, path, value) } as Item;
+    const mine = followers.find((m) => m.id === i.id)?.data;
+    return mine && same(mine[to as 'title' | 'date'], was)
+      ? ({ ...i, data: { ...mine, [to]: value } } as Item)
+      : i;
+  });
+  const now = Object.fromEntries([id, ...followers.map((m) => m.id)].map((i) => [i, today()]));
+  change({ draft, edited: { ...state.edited, ...now } }, `${id}:${path}`);
+}
 export const setItem = (id: string, more: Partial<Pick<Item, 'slug' | 'hidden' | 'parent_id'>>) =>
   change(
     { draft: state.draft.map((i) => (i.id === id ? { ...i, ...more } : i)) },

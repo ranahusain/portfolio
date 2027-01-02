@@ -19,7 +19,7 @@ import {
   useToast,
 } from '@portfolio/admin-ui';
 import type { Kind } from '@portfolio/content';
-import { schemas } from '@portfolio/content';
+import { schemas, themes } from '@portfolio/content';
 import {
   Eye,
   LogOut,
@@ -48,7 +48,6 @@ import {
   single,
   useStore,
 } from '../store/store.ts';
-import { themes } from '../store/themes.ts';
 import type { Item } from '../store/types.ts';
 import { ItemFoot, ItemStatus } from '../ui/Editor.tsx';
 import { type Bound, bind, smallOf } from '../ui/fields.tsx';

@@ -1,8 +1,8 @@
-import type { Site, SiteSection } from '@portfolio/content';
+import { type Site, type SiteSection, tones } from '@portfolio/content';
 import { useEffect, useRef, useState } from 'react';
 import { joined } from './parts.tsx';
 import { Section } from './Section.tsx';
-import stack from './stack.webp';
+import { StillStack } from './StillStack.tsx';
 
 type Skill = Extract<SiteSection, { type: 'skills' }>;
 type Running = ReturnType<typeof import('./stack3d.ts')['startStack']>;
@@ -16,7 +16,7 @@ const canDraw = () => {
 };
 
 /** The moving stack takes the place of the picture, on computers that can draw it. */
-function useStack(layers: Skill['layers'], movement: Site['movement']) {
+function useStack(layers: Skill['layers'], movement: Site['movement'], themed: boolean) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const running = useRef<Running | null>(null);
@@ -44,7 +44,18 @@ function useStack(layers: Skill['layers'], movement: Site['movement']) {
     const begin = async () => {
       const { startStack } = await import('./stack3d.ts');
       if (signal.aborted || !canvas.current) return;
-      const made = startStack({ canvas: canvas.current, layers, turn: how.turn, open: how.open });
+      const look = getComputedStyle(canvas.current);
+      const made = startStack({
+        canvas: canvas.current,
+        layers,
+        turn: how.turn,
+        open: how.open,
+        ...(themed && {
+          palette: Object.fromEntries(
+            tones.map((t) => [t, look.getPropertyValue(`--color-${t}`).trim()]),
+          ),
+        }),
+      });
       running.current = made;
       made.size(place.clientWidth);
       scroll(true);
@@ -92,13 +103,14 @@ function useStack(layers: Skill['layers'], movement: Site['movement']) {
       running.current?.stop();
       running.current = null;
     };
-  }, [layers, movement]);
+  }, [layers, movement, themed]);
 
   return { box, canvas, opened, lift: (i: number | null) => running.current?.lift(i) };
 }
 
-export function Skills({ s, movement }: { s: Skill; movement: Site['movement'] }) {
-  const { box, canvas, opened, lift } = useStack(s.layers, movement);
+export function Skills({ s, site }: { s: Skill; site: Site }) {
+  const themed = Boolean(site.theme);
+  const { box, canvas, opened, lift } = useStack(s.layers, site.movement, themed);
   return (
     <Section look={s} name="skills">
       <div className="skills-top">
@@ -107,14 +119,7 @@ export function Skills({ s, movement }: { s: Skill; movement: Site['movement'] }
       </div>
       <div className="skills-main" data-moving={opened !== null || undefined}>
         <div className="stack" ref={box}>
-          <img
-            src={stack}
-            width={1100}
-            height={1424}
-            loading="lazy"
-            decoding="async"
-            alt="Five layers floating above each other, one for each part of the stack"
-          />
+          <StillStack layers={s.layers} themed={themed} />
           {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: a canvas without tabindex takes no focus */}
           <canvas ref={canvas} aria-hidden="true" />
         </div>

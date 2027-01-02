@@ -15,7 +15,7 @@ import {
 import { type Content, dateOrder, dateText } from '@portfolio/content';
 import { Link as Chain, ChevronDown, ChevronUp, Plus } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router';
-import { titleOf, whatOf } from '../store/names.ts';
+import { pathOf, titleOf, whatOf } from '../store/names.ts';
 import { find, itemsOf, order, useStore } from '../store/store.ts';
 import type { Item } from '../store/types.ts';
 import { useCreate } from '../ui/actions.ts';
@@ -60,7 +60,11 @@ function Form({ item, all }: { item: Milestone; all: Milestone[] }) {
     <>
       {from && (
         <Notice action="Unlink" onAction={() => b.set('from', null)}>
-          {`Linked to the ${whatOf(from.kind).toLowerCase()} ${titleOf(from, draft)}.`}
+          {`Linked to the ${whatOf(from.kind).toLowerCase()} ${titleOf(from, draft)}. ${
+            data.title === titleOf(from, draft)
+              ? 'The title changes together with it.'
+              : 'You wrote your own title, so it stays as it is.'
+          }`}
         </Notice>
       )}
       <Group label="Date">
@@ -110,6 +114,7 @@ function Form({ item, all }: { item: Milestone; all: Milestone[] }) {
         value={data.photo?.media ?? null}
         onChange={(id) => b.set('photo', id && { media: id })}
       />
+      <span className="small">The photo shows when the timeline is grouped by year.</span>
       <LinkField
         label="Link"
         right="Optional"
@@ -117,8 +122,8 @@ function Form({ item, all }: { item: Milestone; all: Milestone[] }) {
         onChange={(v) => b.set('link', v)}
       />
       {from && (
-        <Button look="quiet" className="self-start" onClick={() => go('/experience')}>
-          Open Experience
+        <Button look="quiet" className="self-start" onClick={() => go(pathOf(from))}>
+          Open “{titleOf(from, draft)}”
         </Button>
       )}
     </>

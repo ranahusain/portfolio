@@ -5,6 +5,10 @@ html {
   scroll-padding-top: 16px;
   -webkit-text-size-adjust: 100%;
 }
+/* The Movement screen can switch the gliding off. */
+html:has(.site:not([data-move~="smooth"])) {
+  scroll-behavior: auto;
+}
 body {
   background: var(--color-paper);
   color: var(--color-ink);
@@ -158,6 +162,20 @@ main:focus {
 
 /* Header, menu and footer */
 
+.announcement {
+  background: var(--color-forest);
+  padding: 13px var(--side);
+  color: var(--color-on-dark);
+  font: var(--small);
+  text-align: center;
+}
+.announcement a {
+  display: inline-block;
+  margin-block: -13px;
+  padding-block: 13px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 .site-header {
   position: relative;
   display: flex;

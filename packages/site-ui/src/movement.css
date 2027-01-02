@@ -7,7 +7,7 @@
 .stack canvas {
   display: none;
 }
-.skills-main[data-moving] img {
+.skills-main[data-moving] :is(img, svg) {
   visibility: hidden;
 }
 .skills-main[data-moving] canvas {

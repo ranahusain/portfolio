@@ -256,8 +256,8 @@ function AwardForm({ award }: { award: AwardItem }) {
         <>
           <DateField label="Expires" value={data.expires} onChange={(v) => b.set('expires', v)} />
           <Notice>
-            After that date it is hidden, never deleted. A reminder a month before comes in a later
-            step.
+            After that month visitors don’t see it any more. It is never deleted, and the dashboard
+            reminds you a month before.
           </Notice>
         </>
       )}
