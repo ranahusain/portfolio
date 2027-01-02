@@ -570,11 +570,29 @@ function PhotoForm({ photo }: { photo: Photo }) {
 
 function AlbumForm({ album }: { album: Album }) {
   const b = bind(album as Item);
-  const [slug, setSlug] = useState(album.slug ?? '');
+  const { live } = useStore();
+  const [typed, setSlug] = useState<string | null>(null);
+  const slug = typed ?? album.slug ?? '';
+  const oldName = useRef(album.data.name);
+  const isNew = !live.some((i) => i.id === album.id);
+  // Until the album is published, an address made from the name follows the name.
+  const follow = () => {
+    const old = slugFrom(oldName.current) || 'album';
+    const wish = slugFrom(album.data.name);
+    const made = album.slug === old || album.slug?.replace(/-\d+$/, '') === old;
+    if (isNew && made && wish && wish !== old) {
+      setItem(album.id, { slug: freeSlug('album', wish, album.id) });
+      setSlug(null);
+    }
+    oldName.current = album.data.name;
+  };
   const taken = slug !== album.slug && freeSlug('album', slug, album.id) !== slug;
   return (
     <>
-      <TextField {...b.text('name', 'Album name', 'Give the album a name.')} />
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only notices that you left the field */}
+      <div onBlur={follow}>
+        <TextField {...b.text('name', 'Album name', 'Give the album a name.')} />
+      </div>
       <div className="grid grid-cols-2 gap-4">
         <TextField
           label="Date"
