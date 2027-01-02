@@ -1,5 +1,5 @@
 import type { Site, SiteSection } from '@portfolio/content';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Added } from './Added.tsx';
 import { ContactForm } from './ContactForm.tsx';
 import { Collage, useViewer } from './Gallery.tsx';
@@ -12,16 +12,26 @@ import { Timeline } from './Timeline.tsx';
 
 type Of<T extends SiteSection['type']> = Extract<SiteSection, { type: T }>;
 
+/** "Open to work from June 2027" becomes "Open to work" on that day, without publishing again. */
+function useAvailability({ availability, opens }: Of<'hero'>) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    setOpen(Boolean(opens && opens <= new Date().toLocaleDateString('en-CA')));
+  }, [opens]);
+  return availability && open ? 'Open to work' : availability;
+}
+
 function Hero({ s }: { s: Of<'hero'> }) {
+  const availability = useAvailability(s);
   return (
     <Section look={s} name={`hero hero-${s.layout}`}>
       <div className="hero-text">
-        <h1 className="t-display">{s.headline}</h1>
+        <h1 className="t-display headline">{s.headline}</h1>
         {s.intro && <p className="t-lead soft hero-intro">{s.intro}</p>}
-        {s.availability && (
+        {availability && (
           <p className="t-label hero-open">
             <span className="leaf" />
-            {s.availability}
+            {availability}
           </p>
         )}
         {s.buttons.length > 0 && (
@@ -47,7 +57,12 @@ function Hero({ s }: { s: Of<'hero'> }) {
 function About({ s }: { s: Of<'about'> }) {
   return (
     <Section look={s} name="about">
-      <h2 className="t-h1">{s.heading}</h2>
+      <div className="about-side">
+        <h2 className="t-h1">{s.heading}</h2>
+        {s.photo && (
+          <Photo picture={s.photo} className="about-photo" sizes="(width < 640px) 100vw, 560px" />
+        )}
+      </div>
       <div className="about-text">
         {s.lead && <Words className="t-lead" text={s.lead} />}
         {s.paragraphs.map((p) => (
@@ -252,11 +267,14 @@ function Gallery({ s }: { s: Of<'gallery'> }) {
 
 function Contact({ s, email }: { s: Of<'contact'>; email: string | null }) {
   const place = s.place && `I work from ${s.place}.`;
+  // Only the hours, or a sentence of your own.
+  const hours =
+    s.overlap && !/[.!?]$/.test(s.overlap) ? `I’m usually free ${s.overlap}.` : s.overlap;
   return (
     <Section look={s} name="contact">
       <div className="contact-details">
         <h2 className="t-h1">{s.heading}</h2>
-        <p className="soft">{[s.intro, place, s.overlap].filter(Boolean).join(' ')}</p>
+        <p className="soft">{[s.intro, place, hours].filter(Boolean).join(' ')}</p>
         <ul>
           {s.links.map((l) => (
             <li key={l.name}>

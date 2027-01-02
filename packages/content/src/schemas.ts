@@ -340,7 +340,13 @@ export const schemas = {
       })
       .prefault({}),
     versions: list(
-      z.strictObject({ name: mustText(40), headline: mustText(80), intro: text(180) }),
+      z.strictObject({
+        name: mustText(40),
+        headline: mustText(80),
+        intro: text(180),
+        /** The day it was saved. */
+        saved: day,
+      }),
       5,
     ),
   }),

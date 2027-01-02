@@ -275,8 +275,8 @@ export function ContactScreen() {
           <TextField {...c.text('place', 'Place and time zone')} />
           <TextField
             {...c.text('overlap', 'Hours you can overlap')}
-            placeholder="For example, 2 pm to 8 pm UTC"
-            hint="Recruiters abroad often look for this."
+            placeholder="2 pm to 8 pm UTC"
+            hint="Only the hours, or a full sentence. Recruiters abroad often look for this."
           />
         </div>
         <Details b={c} contact={contact} />

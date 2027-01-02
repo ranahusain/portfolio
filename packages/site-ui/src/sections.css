@@ -96,6 +96,10 @@
 .hero-photo-left {
   flex-direction: row-reverse;
 }
+.headline {
+  /* Enter in the admin starts a new line here too. */
+  white-space: pre-line;
+}
 .hero-intro {
   max-width: 560px;
   margin-top: 28px;
@@ -141,6 +145,17 @@
   grid-template-columns: minmax(0, 560fr) minmax(0, 580fr);
   gap: 48px clamp(48px, 8.3vw, 120px);
   padding-right: max(var(--edge), calc(var(--edge) + 20px));
+}
+.about-side {
+  display: grid;
+  gap: 32px;
+  align-content: start;
+}
+.about-photo {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--leaf-card);
 }
 .about-text {
   display: grid;

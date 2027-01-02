@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { dayName } from './dates.ts';
 import { sample } from './sample.ts';
 import { schemas } from './schemas.ts';
 import { buildSite, openResume, type Row } from './site.ts';
@@ -56,4 +57,40 @@ test('missing facts are left out, and kept for a preview', () => {
   expect(preview.albums).toHaveLength(1);
   expect(JSON.stringify(plain)).not.toContain('Empty group');
   expect(JSON.stringify(preview)).not.toContain('Empty group');
+});
+
+test('hero, about and contact show what was chosen, and nothing that is hidden', () => {
+  const { rows, media } = sample();
+  const edit = (kind: string, more: object) => {
+    const row = rows.find((r) => r.kind === kind);
+    if (row) row.data = { ...(row.data as object), ...more };
+  };
+  const of = <T extends string>(type: T) => {
+    const found = buildSite(rows, media, options).pages[0]?.sections.find((s) => s.type === type);
+    return found as Extract<NonNullable<typeof found>, { type: T }>;
+  };
+  const photo = { media: media[0]?.id };
+  edit('about', { photo });
+  expect(of('about').photo?.src).toMatch(/^\/photos\//);
+  edit('about', { photo: null });
+  expect(of('about').photo).toBeNull();
+
+  const text = 'Open to work from June 2027';
+  const availability = { show: true, state: 'from-date', from: '2027-06-01', text };
+  edit('hero', { availability });
+  expect(of('hero')).toMatchObject({ availability: text, opens: '2027-06-01' });
+  edit('hero', { availability: { ...availability, state: 'open' } });
+  expect(of('hero').opens).toBeNull();
+
+  edit('contact', { phone: { number: '+92 345 6781234', show: false } });
+  expect(JSON.stringify(buildSite(rows, media, options))).not.toContain('6781234');
+  edit('contact', { phone: { number: '+92 345 6781234', show: true } });
+  expect(of('contact').links.at(-1)).toMatchObject({
+    name: '+92 345 6781234',
+    href: 'tel:+923456781234',
+  });
+});
+
+test('a day in words', () => {
+  expect([dayName('2027-06-01'), dayName('2027-06-15')]).toEqual(['June 2027', '15 June 2027']);
 });

@@ -24,6 +24,12 @@ export function dateText(d: When, length: 'long' | 'short' = 'long'): string {
   return String(d.year);
 }
 
+/** "15 June 2027", or "June 2027" for the first day of a month. */
+export function dayName(day: string): string {
+  const [year = 0, month = 1, date = 1] = day.split('-').map(Number);
+  return `${date === 1 ? '' : `${date} `}${months[month - 1]} ${year}`;
+}
+
 /** "June to August 2025", "June 2026 to now". Empty when the start is not known. */
 export function rangeText(start: When | null, end: When | 'now' | null): string {
   if (!start) return '';

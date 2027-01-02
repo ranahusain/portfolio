@@ -241,6 +241,8 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
           layout: h.layout,
           corners: h.corners,
           availability: h.availability.show ? h.availability.text : '',
+          /** From this day on, visitors see "Open to work". */
+          opens: h.availability.state === 'from-date' ? h.availability.from : null,
         };
       }
       case 'about': {
@@ -251,6 +253,7 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
           heading: a.heading,
           lead: a.lead,
           paragraphs: a.paragraphs,
+          photo: picture(a.photo),
           facts: a.showFacts ? a.facts : [],
         };
       }
@@ -374,8 +377,12 @@ export function buildSite(rows: Row[], media: MediaRow[], options: Options) {
         const form = one('form');
         const places = c.details.flatMap((d) => {
           const href = d.hidden ? null : address(d.link);
-          return href ? [{ name: d.name, href, to: d.link.to }] : [];
+          return href ? [{ name: d.name, href, to: d.link.to as string }] : [];
         });
+        const number = c.phone.show ? c.phone.number.trim() : '';
+        if (number) {
+          places.push({ name: number, href: `tel:${number.replace(/[^\d+]/g, '')}`, to: 'phone' });
+        }
         return {
           ...look,
           type: s.type,
