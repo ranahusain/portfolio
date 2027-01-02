@@ -864,6 +864,13 @@ dialog::backdrop {
   gap: 10px;
   width: 76px;
 }
+.sidebar-logo {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  color: var(--color-forest);
+}
 .sidebar-small .nav-item {
   position: relative;
   justify-content: center;

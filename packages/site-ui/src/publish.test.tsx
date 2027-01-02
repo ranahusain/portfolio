@@ -1,4 +1,4 @@
-import { buildSite, type Site } from '@portfolio/content';
+import { buildSite, leafBlock, type Site } from '@portfolio/content';
 import { expect, test } from 'vitest';
 import { sample } from '../../content/src/sample.ts';
 import { cardsOf, LOCK, NOT_FOUND, renderSite, type Wake } from './publish.tsx';
@@ -121,4 +121,18 @@ test('the browser icon has your letters and your green', () => {
   const icon = decodeURIComponent(html?.match(/rel="icon" href="([^"]*)"/)?.[1] ?? '');
   expect(icon).toContain('>OH<');
   expect(icon).toContain('#102030');
+});
+
+test('the browser icon is the logo when the letters are HA', () => {
+  const iconOf = (theme: string) =>
+    decodeURIComponent(
+      make(site({ name: 'Hana Aziz', theme })).pages['/']?.match(
+        /rel="icon" href="([^"]*)"/,
+      )?.[1] ?? '',
+    );
+  expect(iconOf('')).toBe('/icon.svg');
+  const green = iconOf(':root{--color-forest:#102030}');
+  expect(green).toContain(leafBlock);
+  expect(green).toContain('fill="#102030"');
+  expect(green).not.toContain('<text');
 });

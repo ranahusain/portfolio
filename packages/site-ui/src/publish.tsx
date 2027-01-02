@@ -1,4 +1,4 @@
-import type { Site } from '@portfolio/content';
+import { hasLogo, leafBlock, lettersOf, type Site } from '@portfolio/content';
 import { renderToString } from 'react-dom/server';
 import { cardOf, cardSize } from './cards.ts';
 import { find, Page, wholeTitle } from './Page.tsx';
@@ -91,18 +91,17 @@ function facts(site: Site, path: string, url: string, address: string, picture: 
   return [work];
 }
 
-/** The first letters of the name, in the colours of the theme. The file is the original look. */
+/** The logo or the first letters, in the colours of the theme. The file is the original look. */
 function lettersIcon(site: Site) {
-  const letters = site.name
-    .split(/\s+/)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
   const green = site.theme.match(/--color-forest:([^;}]+)/)?.[1];
-  if (letters === 'HA' && !green) return '/icon.svg';
+  const logo = hasLogo(site.name);
+  if (logo && !green) return '/icon.svg';
   const text = site.theme.match(/--color-on-dark:([^;}]+)/)?.[1] ?? '#F4F6EE';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 52"><path d="M18 0h29a5 5 0 0 1 5 5v29a18 18 0 0 1-18 18H5a5 5 0 0 1-5-5V18A18 18 0 0 1 18 0Z" fill="${green ?? '#1F4431'}"/><text x="26" y="34" font-family="Georgia, serif" font-size="23" text-anchor="middle" fill="${text}">${safe(letters)}</text></svg>`;
+  // The logo has no ground of its own, so a dark browser gets a light one.
+  const shape = logo
+    ? `<style>@media(prefers-color-scheme:dark){path{fill:#DDE5D1}}</style><path d="${leafBlock}" fill="${green}"/>`
+    : `<path d="M18 0h29a5 5 0 0 1 5 5v29a18 18 0 0 1-18 18H5a5 5 0 0 1-5-5V18A18 18 0 0 1 18 0Z" fill="${green ?? '#1F4431'}"/><text x="26" y="34" font-family="Georgia, serif" font-size="23" text-anchor="middle" fill="${text}">${safe(lettersOf(site.name))}</text>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 52">${shape}</svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 

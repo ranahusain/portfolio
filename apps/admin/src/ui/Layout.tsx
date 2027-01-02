@@ -45,6 +45,7 @@ import { differencesOf } from '../store/differences.ts';
 import { count, dashboard, groups, type Place, places, titleOf } from '../store/names.ts';
 import { type Change, change, choose, saveNow, useChanges, useStore } from '../store/store.ts';
 import { useCreate } from './actions.ts';
+import { Logo } from './Logo.tsx';
 import { SearchBox } from './SearchBox.tsx';
 
 export const useOnline = () =>
@@ -112,8 +113,14 @@ function Sidebar({ small, onSize }: { small: boolean; onSize: () => void }) {
     ];
     return (
       <nav className="sidebar sidebar-small" aria-label="Admin">
-        <button type="button" className="serif sidebar-name" title="Open the menu" onClick={onSize}>
-          HA
+        <button
+          type="button"
+          className="sidebar-logo"
+          title="Open the menu"
+          aria-label="Open the menu"
+          onClick={onSize}
+        >
+          <Logo size={34} />
         </button>
         <div className="flex flex-col gap-0.5">
           {items.map((p) => (

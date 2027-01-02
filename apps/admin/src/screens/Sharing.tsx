@@ -19,6 +19,7 @@ import {
   Toggle,
   usePhone,
 } from '@portfolio/admin-ui';
+import { hasLogo, lettersOf } from '@portfolio/content';
 import { EyeOff, Pencil, Plus, RefreshCw, SearchCheck, Trash2, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -39,6 +40,7 @@ import { checkLink, type Found, isBroken } from '../ui/checkLink.ts';
 import { Editor, ItemFoot, ItemStatus, PhonePreview } from '../ui/Editor.tsx';
 import { type Bound, badLinks, bind, PhotoField, smallOf } from '../ui/fields.tsx';
 import { Saved, Screen } from '../ui/Layout.tsx';
+import { Logo } from '../ui/Logo.tsx';
 import { useTab } from '../ui/useTab.ts';
 import { addressOf, allPages } from './Pages.tsx';
 
@@ -261,22 +263,21 @@ function WholeSite() {
   const { siteName } = settings.data;
   const { icon, searchable } = sharing.data;
   const picture = media.find((m) => m.id === icon?.media);
-  const letters = siteName
-    .split(/\s+/)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
+  const logo = !picture && hasLogo(siteName);
   return (
     <Panel title="Whole site">
       <TextField {...bind(settings as Item).text('siteName', 'Site name')} />
       <Group label="Small browser icon">
         <div className="flex items-center gap-3">
-          <span className="serif flex size-[52px] flex-none items-center justify-center overflow-hidden rounded-[18px_5px] bg-forest text-on-dark">
+          <span
+            className={`serif flex size-[52px] flex-none items-center justify-center overflow-hidden rounded-[18px_5px] ${logo ? 'text-forest' : 'bg-forest text-on-dark'}`}
+          >
             {picture ? (
               <img src={smallOf(picture)} alt="" className="size-full object-cover" />
+            ) : logo ? (
+              <Logo size={52} />
             ) : (
-              letters
+              lettersOf(siteName)
             )}
           </span>
           <span className="small flex-1">Shown on the browser tab</span>
