@@ -37,24 +37,27 @@ async function stubborn<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-/**
- * The browser makes the pages and sends them up. Visitors see the old website until the very last
- * step, so stopping halfway changes nothing for them.
- */
-export async function publishAll(start: () => Promise<Published>, say: (done: number) => void) {
+type Tool = { made: { code: string; tags: string }; program: Program };
+/** The program that makes the pages, for the code that is online now. */
+async function getTool(): Promise<Tool> {
   const made = await fetch('/admin/publish.json', { cache: 'no-store' })
-    .then((res) => res.json() as Promise<{ code: string; tags: string }>)
+    .then((res) => res.json() as Promise<Tool['made']>)
     .catch(() => {
       throw new Refusal(0, 'offline');
     });
   // This tab was opened before the newest code went online.
   if (made.code !== __CODE__) throw new Refusal(409, 'new_code');
-  const program: Program = await import(/* @vite-ignore */ `/admin/publish-${made.code}.js`);
-  say(10);
-  const { version, content } = await start();
+  return { made, program: await import(/* @vite-ignore */ `/admin/publish-${made.code}.js`) };
+}
+
+/** Makes all pages of one version and sends them up. Gives what the server must know about them. */
+async function sendPages(
+  { made, program }: Tool,
+  { version, content }: Published,
+  say: (part: number) => void,
+) {
   const [wrong] = program.wrongIn(content.rows);
   if (wrong) throw new Error(wrong);
-  say(25);
   // A link picture that can't be made never stops publishing.
   const drawn = await Promise.all(
     program.cardsIn(content).map(async (card) => {
@@ -71,11 +74,7 @@ export async function publishAll(start: () => Promise<Published>, say: (done: nu
   const cards = drawn.flat();
   const { pages, online } = program.makePages(
     { ...content, cards },
-    {
-      address: location.origin,
-      tags: made.tags,
-      check: content.check,
-    },
+    { address: location.origin, tags: made.tags, check: content.check },
   );
   const list = Object.entries(pages);
   let sent = 0;
@@ -85,13 +84,46 @@ export async function publishAll(start: () => Promise<Published>, say: (done: nu
     const where = new URLSearchParams({ path: one[0], code: made.code });
     await stubborn(() => ask(`/publish/${version}/page?${where}`, one[1], 'PUT'));
     sent++;
-    say(25 + Math.round((65 * sent) / Object.keys(pages).length));
+    say(sent / Object.keys(pages).length);
     return next();
   };
   await Promise.all([next(), next(), next(), next()]);
-  const end = { ...online, code: made.code, cards };
+  return { ...online, code: made.code, cards };
+}
+
+/**
+ * The browser makes the pages and sends them up. Visitors see the old website until the very last
+ * step, so stopping halfway changes nothing for them.
+ */
+export async function publishAll(start: () => Promise<Published>, say: (done: number) => void) {
+  const tool = await getTool();
+  say(10);
+  const begun = await start();
+  say(25);
+  const end = await sendPages(tool, begun, (part) => say(25 + Math.round(65 * part)));
   const { number } = await stubborn(() =>
-    ask<{ number: number }>(`/publish/${version}/finish`, end),
+    ask<{ number: number }>(`/publish/${begun.version}/finish`, end),
   );
   return number;
+}
+
+/**
+ * Makes the pages for everything that goes live later, each on top of the one before. After this
+ * the server can make the switch alone.
+ */
+export async function makePlans() {
+  const tool = await getTool();
+  type Plan = { at: string | null; version: string | null; content: Published['content'] };
+  for (let after: string | null = null; ; ) {
+    const plan: Plan = await stubborn(() =>
+      ask<Plan>('/schedules/build', { code: tool.made.code, after }),
+    );
+    if (!plan.at) return;
+    const { version, content } = plan;
+    if (version) {
+      const end = await sendPages(tool, { version, content }, () => {});
+      await stubborn(() => ask(`/schedules/${version}/ready`, end));
+    }
+    after = plan.at;
+  }
 }

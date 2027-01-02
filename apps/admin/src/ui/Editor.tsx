@@ -2,6 +2,7 @@ import {
   Button,
   IconButton,
   More,
+  Notice,
   Overlay,
   Segments,
   SelectField,
@@ -10,6 +11,7 @@ import {
   TextButton,
   TextField,
   usePhone,
+  useToast,
 } from '@portfolio/admin-ui';
 import type { Kind } from '@portfolio/content';
 import {
@@ -27,16 +29,21 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { timeText } from '../store/names.ts';
+import { changeName } from '../store/differences.ts';
+import { count, timeText } from '../store/names.ts';
 import {
+  type Change,
   change,
+  dropPlans,
   getState,
+  planLater,
   setAt,
   stopping,
   throwAway,
   undo,
   useChanges,
   useStore,
+  withNeeded,
 } from '../store/store.ts';
 import type { Item } from '../store/types.ts';
 import { useActions } from './actions.ts';
@@ -407,15 +414,39 @@ export const momentOf = (date: string, time: string) => {
   return Number.isNaN(moment.getTime()) ? null : moment.toISOString();
 };
 
-export function ScheduleDialog({ ids, onClose }: { ids: string[]; onClose: () => void }) {
+/** Keeps the changes for that moment, and says how it went. */
+export async function plan(
+  list: Change[],
+  moment: string,
+  toast: ReturnType<typeof useToast>,
+  swap?: Map<string, Item>,
+) {
+  try {
+    const good = await planLater(list, moment, swap);
+    toast({
+      text: good
+        ? `${count(list.length, 'change goes', 'changes go')} live ${timeText(moment)}`
+        : 'This plan needs your attention. Look at Review changes.',
+    });
+  } catch {
+    toast({ text: 'That didn’t work, so nothing is planned. Check your internet and try again.' });
+  }
+}
+
+export function ScheduleDialog({ mine, onClose }: { mine: Change; onClose: () => void }) {
+  const toast = useToast();
+  const { draft } = useStore();
+  const [busy, setBusy] = useState(false);
   const [date, setDate] = useState(tomorrow);
   const [time, setTime] = useState('09:00');
   const moment = momentOf(date, time);
   const late = moment !== null && moment < new Date().toISOString();
-  const go = () => {
+  const all = withNeeded([mine]);
+  const more = all.filter((c) => c !== mine);
+  const go = async () => {
     if (!moment) return;
-    const more = Object.fromEntries(ids.map((id) => [id, moment]));
-    change({ schedule: { ...getState().schedule, ...more } });
+    setBusy(true);
+    await plan(all, moment, toast);
     onClose();
   };
   return (
@@ -430,11 +461,17 @@ export function ScheduleDialog({ ids, onClose }: { ids: string[]; onClose: () =>
         }}
       />
       {late && <div className="field-note">This time has already passed.</div>}
+      {more.length > 0 && (
+        <Notice>
+          {more.map((c) => `“${changeName(c, draft)}”`).join(', ')} isn’t online yet and belongs to
+          this, so it goes live too.
+        </Notice>
+      )}
       <div className="flex justify-end gap-3">
         <Button look="quiet" onClick={onClose}>
           Cancel
         </Button>
-        <Button look="main" disabled={!moment || late} onClick={go}>
+        <Button look="main" busy={busy} disabled={!moment || late || busy} onClick={go}>
           Schedule
         </Button>
       </div>
@@ -444,7 +481,8 @@ export function ScheduleDialog({ ids, onClose }: { ids: string[]; onClose: () =>
 
 /** Publish, schedule or take back the changes of one item. */
 export function ItemFoot({ item, noun }: { item: Item; noun: string }) {
-  const { schedule } = useStore();
+  const { schedule, planned, edited, planning } = useStore();
+  const toast = useToast();
   const act = useActions();
   const mine = useChanges().find((c) => c.id === item.id);
   const [asking, setAsking] = useState(false);
@@ -465,14 +503,25 @@ export function ItemFoot({ item, noun }: { item: Item; noun: string }) {
           </Button>
         )}
         {schedule[item.id] ? (
-          <TextButton
-            onClick={() => {
-              const { [item.id]: _, ...rest } = getState().schedule;
-              change({ schedule: rest });
-            }}
-          >
-            Don’t schedule it
-          </TextButton>
+          <>
+            <TextButton
+              disabled={planning}
+              onClick={() => dropPlans([item.id]).catch(() => toast({ text: 'That didn’t work.' }))}
+            >
+              Don’t schedule it
+            </TextButton>
+            {mine && (edited[item.id] ?? '') > (planned[item.id] ?? '') && (
+              <Button
+                look="quiet"
+                icon={Clock}
+                busy={planning}
+                disabled={planning || problems.length > 0}
+                onClick={() => plan(withNeeded([mine]), schedule[item.id] ?? '', toast)}
+              >
+                Plan my newest edits
+              </Button>
+            )}
+          </>
         ) : (
           <Button
             look="quiet"
@@ -492,7 +541,7 @@ export function ItemFoot({ item, noun }: { item: Item; noun: string }) {
           Undo changes
         </Button>
       </div>
-      {asking && <ScheduleDialog ids={[item.id]} onClose={() => setAsking(false)} />}
+      {asking && mine && <ScheduleDialog mine={mine} onClose={() => setAsking(false)} />}
     </div>
   );
 }

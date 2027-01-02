@@ -42,6 +42,7 @@ beforeAll(async () => {
       db: async (sql, values = []) => (await db.query(sql, values)).rows,
       auth: async () => ({ status: 200, code: '', userId }),
       pages: {
+        get: async () => null,
         put: async () => {},
         list: async () => ({ keys: [], list_complete: true }),
         delete: async () => {},

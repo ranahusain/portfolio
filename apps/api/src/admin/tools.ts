@@ -10,6 +10,7 @@ export type Tools = {
   /** Asks Neon Auth something. */
   auth: (path: string, body: object, cookie?: string) => Promise<AuthAnswer>;
   pages: {
+    get(key: string): Promise<string | null>;
     put(key: string, value: string | ArrayBuffer): Promise<void>;
     list(options: { prefix: string; cursor?: string }): Promise<{
       keys: { name: string }[];
@@ -54,6 +55,8 @@ const known: Record<string, number> = {
   needs_parent: 409,
   address_taken: 409,
   build_not_found: 409,
+  plan_too_old: 409,
+  busy_publishing: 409,
   version_not_found: 404,
   resume_not_found: 404,
 };

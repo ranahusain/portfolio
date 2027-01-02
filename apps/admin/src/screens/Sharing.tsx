@@ -35,7 +35,7 @@ import {
   useStore,
 } from '../store/store.ts';
 import type { Item, State } from '../store/types.ts';
-import { checkLink, isBroken } from '../ui/checkLink.ts';
+import { checkLink, type Found, isBroken } from '../ui/checkLink.ts';
 import { Editor, ItemFoot, ItemStatus, PhonePreview } from '../ui/Editor.tsx';
 import { type Bound, badLinks, bind, PhotoField, smallOf } from '../ui/fields.tsx';
 import { Saved, Screen } from '../ui/Layout.tsx';
@@ -444,11 +444,22 @@ export function webLinks(draft: Item[]): { address: string; item: Item }[] {
 type Checked = { when: string; bad: { address: string; item: Item }[] };
 /** Kept while the admin is open, so going to another screen does not lose it. */
 let lastCheck: Checked | null = null;
-export const lastLinks = () => lastCheck;
+/** The check you started, or else the one of last night. */
+export function lastLinks({ links, draft }: Pick<ReturnType<typeof getState>, 'links' | 'draft'>) {
+  const night = links
+    .map((l) => l.at)
+    .sort()
+    .at(-1);
+  if (lastCheck || !night) return lastCheck;
+  const broken = new Set(links.filter((l) => isBroken(l.found as Found)).map((l) => l.address));
+  const bad = webLinks(draft).filter((l) => broken.has(l.address));
+  return { when: new Date(night).toISOString(), bad };
+}
 
 function useCheck() {
-  const { draft } = useStore();
-  const [result, setResult] = useState(lastCheck);
+  const store = useStore();
+  const { draft } = store;
+  const [, setResult] = useState(lastCheck);
   const [done, setDone] = useState<{ done: number; all: number } | null>(null);
   const run = async () => {
     const links = webLinks(draft);
@@ -469,7 +480,7 @@ function useCheck() {
     setResult(lastCheck);
     setDone(null);
   };
-  return { result, busy: done, run };
+  return { result: lastLinks(store), busy: done, run };
 }
 
 function Check({ check }: { check: ReturnType<typeof useCheck> }) {
@@ -554,8 +565,8 @@ function Check({ check }: { check: ReturnType<typeof useCheck> }) {
         </Notice>
       )}
       <span className="small">
-        A browser only sees whether a website answers. Pages that say “not found” are checked when
-        the server does this, in a later step.
+        Every night the links to other websites on your site are opened too. You get an email when
+        one fails two nights in a row.
       </span>
     </div>
   );

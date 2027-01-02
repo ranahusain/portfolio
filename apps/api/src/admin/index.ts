@@ -4,6 +4,7 @@ import { content } from './content';
 import { openDoors, ownSite } from './door';
 import { files } from './files';
 import { messageTools } from './inbox';
+import { later } from './later';
 import { links } from './links';
 import { numbers } from './numbers';
 import { publishing } from './publish';
@@ -31,6 +32,7 @@ export function admin(tools: Tools) {
   backups(router, tools);
   numbers(router, tools);
   publishing(router, tools);
+  later(router, tools);
   router.use(failed);
   return router;
 }

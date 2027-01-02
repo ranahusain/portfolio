@@ -3,6 +3,8 @@
 //   content              what is published now, so new code can make the pages again without the database
 //   page/<code>/<build>  the pages. Nobody sees them until the next key says so
 //   online/<code>        which build visitors get. A Worker only reads the key of its own code
+//   later/<build>/<id>   what goes live later, as in "content"
+//   ready/<code>/<id>    about its pages. The timer needs it for the switch
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -85,31 +87,48 @@ export async function builtWithProgram() {
   return { ...(await built()), program: await import(file('dist-pages/publish.js')) };
 }
 
-/** Makes every page from published content, and uploads them. Visitors see nothing new yet. */
-export function prepare(kv, name, content, { code, tags, program }) {
+function make(name, content, { tags, program }) {
   const settings = JSON.parse(readFileSync(file(config), 'utf8').replace(/^\s*\/\/.*$/gm, '')).env[
     name
   ].vars;
-  const { pages, online: about } = program.makePages(content, {
+  return program.makePages(content, {
     address: settings.SITE_URL,
     tags,
     check: settings.TURNSTILE_KEY,
   });
-  const build = Date.now().toString(36);
+}
+const upload = (kv, code, build, pages) =>
   kv.writeAll(
     Object.fromEntries(
       Object.entries(pages).map(([path, html]) => [`page/${code}/${build}/${path}`, html]),
     ),
   );
+
+/** Makes every page from published content, and uploads them. Visitors see nothing new yet. */
+export function prepare(kv, name, content, made) {
+  const { pages, online: about } = make(name, content, made);
+  const build = Date.now().toString(36);
+  upload(kv, made.code, build, pages);
   const online = { build, ...about, redirects: content.redirects };
-  return { online, switchOn: () => kv.write(`online/${code}`, online) };
+  return { online, switchOn: () => kv.write(`online/${made.code}`, online) };
+}
+
+/** The same for a version that goes live later. Its key is later/<build>/<version>. */
+export function prepareLater(kv, name, key, made) {
+  const [, build, version] = key.split('/');
+  const content = kv.read(key);
+  const { pages, online } = make(name, content, made);
+  upload(kv, made.code, build, pages);
+  kv.write(`ready/${made.code}/${version}`, { ...online, cards: content.cards });
 }
 
 /** Keeps the newest builds, so an older Worker still works for a while. */
 export function tidy(kv, code) {
   const pages = kv.keys('page/');
   const builds = new Map(pages.map((key) => key.split('/')).map(([, c, b]) => [b, c]));
-  const kept = [...builds.keys()].sort().slice(-5);
+  const waiting = kv.keys('later/').map((key) => key.split('/')[1]);
+  const live = kv.read(`online/${code}`)?.build;
+  const kept = [...new Set([...[...builds.keys()].sort().slice(-5), ...waiting, live])];
   const codes = new Set([code, ...kept.map((b) => builds.get(b))]);
   kv.removeAll([
     ...pages.filter((key) => !kept.includes(key.split('/')[2])),

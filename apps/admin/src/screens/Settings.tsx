@@ -501,8 +501,8 @@ function Alerts() {
         )}
         {line('mailLink', 'A link stops working')}
         {line('mailBackup', 'A backup fails')}
+        {line('mailDevice', 'Someone signs in on a new device')}
       </div>
-      <p className="small">The other two start later. Your choice is kept until then.</p>
     </Panel>
   );
 }

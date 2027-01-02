@@ -80,6 +80,7 @@ async function removeOld({ db, storage }: Tools) {
 export async function nightly(tools: Tools) {
   // The codes of yesterday's visitors.
   await tools.db('delete from visit_days where day < stats_day()');
+  await tools.db('select tidy_messages()');
   if (!(await backUp(tools, 'daily'))) return;
   await tools.db("select empty_trash(now() - interval '30 days')");
   await removeFiles(tools);

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Request, Response, Router } from 'express';
 import { placeOf } from '../place';
+import { alertMe } from './alert';
 import { Refused, type Tools } from './tools';
 
 /** The browser only accepts this name over https, for this exact address, and for every path. */
@@ -83,13 +84,23 @@ export function openDoors(router: Router, tools: Tools) {
   async function startSession(req: Request, res: Response, place: string) {
     const code = randomBytes(32).toString('base64url');
     const device = deviceOf(req.get('user-agent'));
-    await db(
+    const [session] = await db(
       `with tries as (delete from sign_in_attempts where door = 'admin' and place_hash = $3),
          old as (delete from admin_sessions where last_used_at < now() - interval '${days} days'),
          said as (insert into activity (what, device) values ('signed-in', $2))
-       insert into admin_sessions (code_hash, device) values ($1, $2)`,
+       insert into admin_sessions (code_hash, device) values ($1, $2)
+       returning id, exists (select from activity where what = 'signed-in') and not exists (
+         select from activity where what = 'signed-in' and device = $2) as new`,
       [hash(code), device, place],
     );
+    if (session.new) {
+      const told = alertMe(tools, 'mailDevice', {
+        id: `device-${session.id}`,
+        subject: 'New sign-in to your admin',
+        text: `Someone signed in with your password on a device that was not used before: ${device}.\n\nIf this was you, there is nothing to do. If not, open your admin. There you can sign it out and choose a new password:\n${tools.address}/admin/settings?state=new-device`,
+      });
+      tools.later(told.catch((error) => console.error('The sign-in email was not sent', error)));
+    }
     remember(res, code);
     res.json({ ok: true });
   }

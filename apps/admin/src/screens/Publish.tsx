@@ -46,8 +46,8 @@ import { count, dayText, pathOf, timeText, titleOf, whatOf } from '../store/name
 import {
   bringBack,
   type Change,
-  change,
   compare,
+  dropPlans,
   forgetFailure,
   getState,
   needed,
@@ -55,13 +55,15 @@ import {
   setLink,
   stopping,
   throwAway,
+  tryPlans,
   useChanges,
   useStore,
+  withNeeded,
   without,
 } from '../store/store.ts';
 import type { Item, Version } from '../store/types.ts';
 import { useActions } from '../ui/actions.ts';
-import { devices, momentOf, WhenFields } from '../ui/Editor.tsx';
+import { devices, momentOf, plan, WhenFields } from '../ui/Editor.tsx';
 import { useSure } from '../ui/fields.tsx';
 import { Screen, useOnline } from '../ui/Layout.tsx';
 import { type Device, SiteFrame } from '../ui/SiteFrame.tsx';
@@ -286,26 +288,6 @@ function ChangeCard({
 /* A change that needs another one ------------------------------------------ */
 
 type Way = 'both' | 'without' | 'later';
-/** Adds everything the chosen changes link to, or sit in, that is not online yet. */
-function closed(chosen: Change[], all: Change[]): Change[] {
-  const store = getState();
-  const online = new Set(store.live.map((i) => i.id));
-  const found = new Map(chosen.map((c) => [c.id, c]));
-  for (let size = -1; size !== found.size; ) {
-    size = found.size;
-    const list = [...found.values()];
-    const wanted = [
-      ...needed(list, store).map((n) => n.other.id),
-      ...list.flatMap((c) => c.now?.parent_id ?? []),
-    ];
-    for (const id of wanted) {
-      const other = all.find((c) => c.id === id);
-      if (other && !online.has(id)) found.set(id, other);
-    }
-  }
-  return [...found.values()];
-}
-
 function Needs({
   chosen,
   onClose,
@@ -316,12 +298,11 @@ function Needs({
   onDone: (changes: Change[], swap?: Map<string, Item>) => void;
 }) {
   const store = useStore();
-  const changes = useChanges();
   const go = useNavigate();
   const phone = usePhone();
   const missing = needed(chosen, store);
   const [first] = missing;
-  const both = closed(chosen, changes);
+  const both = withNeeded(chosen);
   const chosenIds = new Set(chosen.map((c) => c.id));
   const stuck = both.find((c) => !chosenIds.has(c.id) && stopping(c).length);
   const [way, setWay] = useState<Way>(stuck ? 'without' : 'both');
@@ -406,7 +387,7 @@ function Checks({ changes }: { changes: Change[] }) {
     return text ? [{ c, text }] : [];
   });
   const silent = photosWithoutWords(store).length;
-  const bad = lastLinks()?.bad ?? [];
+  const bad = lastLinks(getState())?.bad ?? [];
   return (
     <Panel title="Checks">
       {stopped.map(({ c, text }) => (
@@ -484,7 +465,7 @@ function PreviewLink() {
 
 /** Publishing while it runs, and what to do when it stopped. */
 function Running() {
-  const { publishing, publishFailed } = useStore();
+  const { publishing, publishFailed, planning, planFailed } = useStore();
   if (publishing) {
     return (
       <Panel>
@@ -497,6 +478,26 @@ function Running() {
         </div>
         <Progress name="Publishing" done={publishing.done} />
       </Panel>
+    );
+  }
+  if (planning) {
+    return (
+      <Panel>
+        <div className="flex items-center gap-3" role="status">
+          <LoaderCircle className="animate-spin text-forest" aria-hidden="true" />
+          <div className="flex-1">
+            <div className="font-medium">Preparing your planned changes</div>
+            <div className="small">Keep this page open for a moment.</div>
+          </div>
+        </div>
+      </Panel>
+    );
+  }
+  if (!publishFailed && planFailed) {
+    return (
+      <Notice is="wrong" action="Try again" onAction={tryPlans}>
+        A planned change can’t go live: {planFailed}.
+      </Notice>
     );
   }
   if (!publishFailed) return null;
@@ -557,15 +558,11 @@ export function Publish() {
     setNeeds(false);
     if (!list.length) return;
     if (when === 'later' && moment) {
-      const more = Object.fromEntries(list.map((c) => [c.id, moment]));
-      change({ schedule: { ...getState().schedule, ...more } });
-      toast({
-        text: `${count(list.length, 'change goes', 'changes go')} live ${timeText(moment)}`,
-      });
+      plan(withNeeded(list), moment, toast, swap);
       return;
     }
     // Changes that sit in something new go online together with it.
-    act.publish(closed(list, changes), swap);
+    act.publish(withNeeded(list), swap);
     setParams({}, { replace: true });
   };
   const start = () => (missing.length ? setNeeds(true) : finish(chosen));
@@ -573,7 +570,7 @@ export function Publish() {
   const publish = (
     <Button
       look="main"
-      disabled={!chosen.length || !online || late || Boolean(store.publishing)}
+      disabled={!chosen.length || !online || late || Boolean(store.publishing) || store.planning}
       onClick={start}
     >
       {chosen.length ? `${word} ${chosen.length}${phone ? '' : ' chosen'}` : word}
@@ -640,18 +637,19 @@ export function Publish() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Status is="scheduled">Goes live {timeText(at)}</Status>
             <TextButton
-              onClick={() => {
-                const schedule = { ...getState().schedule };
-                for (const c of waiting) delete schedule[c.id];
-                change({ schedule });
-              }}
+              disabled={store.planning}
+              onClick={() =>
+                dropPlans(waiting.map((c) => c.id)).catch(() =>
+                  toast({ text: 'That didn’t work.' }),
+                )
+              }
             >
               Don’t wait
             </TextButton>
           </div>
           <span className="small">
-            {count(waiting.length, 'change waits', 'changes wait')} until then. New edits to the
-            same things go live with them.
+            {count(waiting.length, 'change waits', 'changes wait')} until then, and goes live
+            without you. What you edit after planning stays in your draft.
           </span>
         </Panel>
       ))}
@@ -713,7 +711,7 @@ export function Publish() {
       )}
       {when === 'later' && (
         <span className="small">
-          For now this works only while the admin is open on this device.
+          It happens by itself, up to 5 minutes after the time. Your computer can be off.
         </span>
       )}
       {late && <div className="field-note">Choose a time that is still to come.</div>}

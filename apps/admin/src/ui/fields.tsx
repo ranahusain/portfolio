@@ -420,6 +420,10 @@ function LinkDialog({
 
 /** Addresses that gave no answer in the last check of all links. */
 export const badLinks = new Set<string>();
+const brokenAtNight = (address: string) =>
+  getState().links.some(
+    (l) => l.address === address && (l.found === 'missing' || l.found === 'silent'),
+  );
 
 export function LinkField({
   label = 'Goes to',
@@ -438,7 +442,7 @@ export function LinkField({
 }) {
   const store = useStore();
   const [open, setOpen] = useState(false);
-  const dead = value?.to === 'web' && badLinks.has(value.address);
+  const dead = value?.to === 'web' && (badLinks.has(value.address) || brokenAtNight(value.address));
   return (
     <Group label={label} right={right}>
       <button type="button" className="input w-full text-left" onClick={() => setOpen(true)}>

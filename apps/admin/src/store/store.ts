@@ -12,7 +12,7 @@ import { useSyncExternalStore } from 'react';
 import { ask, nameOf, Refusal } from './api.ts';
 import { keepOwn, keepWaiting, type Own, readOwn, readWaiting } from './keep.ts';
 import { at, put, same } from './paths.ts';
-import { type Published, publishAll } from './publish.ts';
+import { makePlans, type Published, publishAll } from './publish.ts';
 import {
   type FileEdit,
   filesOf,
@@ -51,6 +51,12 @@ type Extra = {
   publishFailed: string;
   /** The private preview link, when it is on. */
   link: ServerContent['link'];
+  /** When each planned change was kept, and what stands in the way of a plan. */
+  planned: Record<string, string>;
+  planning: boolean;
+  planFailed: string;
+  /** What the night found behind the links to other websites. */
+  links: ServerContent['links'];
   /** How often visitors downloaded the main resume this month. */
   resumeMonth: number;
   /** After how many months old messages go to the trash. */
@@ -83,6 +89,10 @@ let extra: Extra = {
   publishing: null,
   publishFailed: '',
   link: null,
+  planned: {},
+  planning: false,
+  planFailed: '',
+  links: [],
   resumeMonth: 0,
   cleanUp: null,
   canUndo: false,
@@ -137,13 +147,20 @@ let unkept = false;
 let keptIds = new Set<string>();
 let keptOwn: Own | null = null;
 
+/** Choices that belong to one device. The others are the same everywhere. */
+const deviceOnly = new Set(['look', 'smallMenu', 'noPreview']);
+let knownPrefs: State['prefs'] = {};
+const changedPrefs = ({ prefs }: Pick<State, 'prefs'>) =>
+  Object.fromEntries(
+    Object.entries(prefs).filter(([k, v]) => !deviceOnly.has(k) && v !== knownPrefs[k]),
+  );
+
 /** The parts that stay on this device. */
 const ownOf = (s: State): Own => ({
   prefs: s.prefs,
   trash: s.trash.filter(
     (t) => !t.items && !t.resume && !t.message && !(t.media && knownFiles.has(t.media.id)),
   ),
-  schedule: s.schedule,
   media: s.media.filter(onlyHere),
 });
 const waiting = () => waitingIn(rowsOf(state), known);
@@ -193,7 +210,16 @@ async function save() {
   ];
   const { moved } = state;
   const newMoved = !same(moved, knownMoved);
-  if (!list.length && !files.length && !mail.length && !goneFiles.length && !newMoved) {
+  const prefs = extra.loading === 'ready' ? changedPrefs(state) : {};
+  const newPrefs = Object.keys(prefs).length > 0;
+  if (
+    !list.length &&
+    !files.length &&
+    !mail.length &&
+    !goneFiles.length &&
+    !newMoved &&
+    !newPrefs
+  ) {
     setExtra({ saving: 'saved', problem: '' });
     return;
   }
@@ -214,6 +240,7 @@ async function save() {
       media: files.map(([, f]) => f),
       messages: mail,
       ...(newMoved && { moved }),
+      ...(newPrefs && { prefs }),
     });
     for (const w of list) {
       const revision = said.saved[w.id];
@@ -223,6 +250,7 @@ async function save() {
     for (const [id, f] of files) knownFiles.set(id, f);
     for (const m of mail) knownMail.set(m.id, m);
     knownMoved = moved;
+    knownPrefs = { ...knownPrefs, ...prefs };
     tries = 0;
     setExtra({ problem: '' });
     settle(said.conflicts);
@@ -336,11 +364,11 @@ if (typeof window !== 'undefined') {
 
 /* Changing and undo ------------------------------------------------------- */
 
-type Step = Pick<State, 'draft' | 'trash' | 'schedule'>;
+type Step = Pick<State, 'draft' | 'trash'>;
 let past: Step[] = [];
 let future: Step[] = [];
 let last = { mark: '', time: 0 };
-const step = (): Step => ({ draft: state.draft, trash: state.trash, schedule: state.schedule });
+const step = (): Step => ({ draft: state.draft, trash: state.trash });
 
 const keepSoon = () => {
   unkept = true;
@@ -543,8 +571,14 @@ function take(content: ServerContent, edits: Waiting[]) {
     }));
   const snapshots = new Map(state.versions.map((v) => [v.id, v.items]));
   const before = state;
+  const prefsHere = extra.loading === 'ready' ? changedPrefs(state) : {};
+  knownPrefs = content.prefs ?? {};
   state = {
     ...state,
+    schedule: Object.fromEntries(
+      content.plans.list.map((p) => [p.id, new Date(p.at).toISOString()]),
+    ),
+    prefs: { ...state.prefs, ...knownPrefs, ...prefsHere },
     draft: parts.draft,
     notes: parts.notes,
     live,
@@ -593,10 +627,15 @@ function take(content: ServerContent, edits: Waiting[]) {
   extra = {
     ...extra,
     link: content.link,
+    links: content.links,
+    planned: Object.fromEntries(
+      content.plans.list.map((p) => [p.id, new Date(p.made).toISOString()]),
+    ),
     resumeMonth: content.resumes.month,
     cleanUp: content.messages.months,
   };
   tell();
+  tendPlans(content.plans);
 }
 
 async function begin() {
@@ -607,8 +646,8 @@ async function begin() {
     const own = await readOwn().catch(() => undefined);
     if (own) {
       // Backups were kept here before they moved to the server.
-      const { prefs, trash, schedule, media } = own;
-      state = { ...state, prefs, trash, schedule, media };
+      const { prefs, trash, media } = own;
+      state = { ...state, prefs, trash, media };
     }
     keptOwn = own ?? null;
     tell();
@@ -620,7 +659,6 @@ async function begin() {
     take(content, edits);
     setExtra({ loading: 'ready' });
     saveNow().then(dailyBackup);
-    publishDue();
   } catch (error) {
     const out = error instanceof Refusal && error.status === 401;
     setExtra({ loading: out ? 'signed-out' : 'failed' });
@@ -632,7 +670,11 @@ export function start() {
   if (started) return;
   started = true;
   begin();
-  setInterval(publishDue, 30_000);
+  // The timer of the server puts planned changes online, also while this page is open.
+  setInterval(() => {
+    const now = today();
+    if (Object.values(state.schedule).some((at) => at <= now) && !extra.planFailed) refresh();
+  }, 60_000);
 }
 /** After signing in. The first time, the admin starts by itself. */
 export const signedIn = () => void (started && begin());
@@ -1055,7 +1097,11 @@ export function without(item: Item, path: string): Item {
 }
 
 /** Runs one publish from start to end. Gives the number of the new version, or 0. */
-async function goOnline(count: number, start: () => Promise<Published>) {
+async function goOnline(
+  count: number,
+  start: () => Promise<Published>,
+  after: () => Promise<unknown> = async () => {},
+) {
   if (extra.publishing) return 0;
   setExtra({ publishing: { count, done: 4 }, publishFailed: '' });
   try {
@@ -1063,6 +1109,7 @@ async function goOnline(count: number, start: () => Promise<Published>) {
     await saveNow();
     if (extra.saving !== 'saved' || extra.clashes.length) throw new Refusal(0, 'not_saved');
     const number = await publishAll(start, (done) => setExtra({ publishing: { count, done } }));
+    await after();
     await refresh();
     channel?.postMessage('published');
     return number;
@@ -1083,15 +1130,13 @@ export async function publish(chosen: Change[], note: string, swap: Map<string, 
     id,
     ...(swap.has(id) && { data: swap.get(id)?.data }),
   }));
-  const number = await goOnline(chosen.length, () =>
-    ask('/publish', { code: __CODE__, changes, note }),
+  // What is online now doesn't have to go live later.
+  const ids = chosen.map((c) => c.id).filter((id) => state.schedule[id]);
+  return goOnline(
+    chosen.length,
+    () => ask('/publish', { code: __CODE__, changes, note }),
+    async () => ids.length && ask('/schedules/drop', { ids }),
   );
-  if (number) {
-    const schedule = { ...state.schedule };
-    for (const c of chosen) delete schedule[c.id];
-    change({ schedule });
-  }
-  return number;
 }
 /** An old version goes online again. Edits that are not published yet stay as they are. */
 export const bringBack = (version: Version) =>
@@ -1103,16 +1148,94 @@ export async function setLink(on: boolean) {
   return link;
 }
 
-/** Changes with a time go online while the admin is open. */
-function publishDue() {
-  if (extra.loading !== 'ready' || extra.publishing || !navigator.onLine) return;
+/* Later ------------------------------------------------------------------- */
+
+/** Adds everything the chosen changes link to, or sit in, that is not online yet. */
+export function withNeeded(chosen: Change[]): Change[] {
+  const all = changesOf(state);
+  const online = new Set(state.live.map((i) => i.id));
+  const found = new Map(chosen.map((c) => [c.id, c]));
+  for (let size = -1; size !== found.size; ) {
+    size = found.size;
+    const list = [...found.values()];
+    const wanted = [
+      ...needed(list, state).map((n) => n.other.id),
+      ...list.flatMap((c) => c.now?.parent_id ?? []),
+    ];
+    for (const id of wanted) {
+      const other = all.find((c) => c.id === id);
+      if (other && !online.has(id)) found.set(id, other);
+    }
+  }
+  return [...found.values()];
+}
+
+/** The plans that were tried last. The same ones are not tried again and again. */
+let tried = '';
+let tending: Promise<void> | null = null;
+const planProblems: Record<string, string> = {
+  needs_parent: 'it sits inside something that is not online by then',
+  address_taken: 'two things would have the same address',
+  offline: 'the internet stopped halfway',
+  new_code: 'the admin was updated. Reload this page',
+};
+/** Makes the pages of planned changes when they are missing or too old. */
+function tendPlans({ fine, list }: ServerContent['plans']) {
   const now = today();
-  const due = new Set(
-    Object.entries(state.schedule).flatMap(([id, when]) => (when <= now ? [id] : [])),
-  );
-  if (!due.size) return;
-  const ready = changesOf(state).filter((c) => due.has(c.id) && !stopping(c).length);
-  if (ready.length) publish(ready, 'Published at the time you chose');
+  const late = list.some((p) => new Date(p.at).toISOString() <= now);
+  const mark = JSON.stringify([list, state.versions[0]?.id, fine]);
+  if (!list.length) {
+    if (extra.planFailed) setExtra({ planFailed: '' });
+    return;
+  }
+  if ((fine && !late) || tending || extra.publishing || mark === tried) return;
+  tried = mark;
+  const work = async () => {
+    setExtra({ planning: true, planFailed: '' });
+    try {
+      if (!fine) await makePlans();
+      // The timer could not do this one.
+      if (late) await ask('/schedules/run', {});
+    } catch (error) {
+      const why = error instanceof Error ? error.message : 'failed';
+      setExtra({ planFailed: planProblems[why] ?? (why.includes(' ') ? why : 'something failed') });
+    }
+    tending = null;
+    setExtra({ planning: false });
+    await refresh();
+  };
+  tending = work();
+}
+/** Tries the plans again after something went wrong. */
+export function tryPlans() {
+  tried = '';
+  return refresh();
+}
+
+/** These changes go live at that moment, as they are now. The server does it, also without you. */
+export async function planLater(
+  chosen: Change[],
+  at: string,
+  swap: Map<string, Item> = new Map(),
+): Promise<boolean> {
+  await saveNow();
+  if (extra.saving !== 'saved' || extra.clashes.length) throw new Refusal(0, 'not_saved');
+  await tending;
+  const changes = chosen.map(({ id }) => ({
+    id,
+    ...(swap.has(id) && { data: swap.get(id)?.data }),
+  }));
+  await ask('/schedules', { at, changes });
+  await tryPlans();
+  await tending;
+  return !extra.planFailed;
+}
+/** They stay in your draft. */
+export async function dropPlans(ids: string[]) {
+  await tending;
+  const inside = ids.flatMap((id) => [id, ...withInside(state.draft, id).map((i) => i.id)]);
+  await ask('/schedules/drop', { ids: [...new Set(inside)] });
+  await tryPlans();
 }
 
 /** Takes back one change, so the item is again what visitors see. */

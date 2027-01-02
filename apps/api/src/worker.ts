@@ -1,7 +1,7 @@
 import { httpServerHandler } from 'cloudflare:node';
 import { env, waitUntil } from 'cloudflare:workers';
 import { neon } from '@neondatabase/serverless';
-import { nightly } from './admin/backups';
+import { tick } from './admin/timer';
 import type { AuthAnswer, Tools } from './admin/tools';
 import { createApp } from './app';
 import { publicPage, safety, soon } from './pages';
@@ -52,6 +52,7 @@ function makeTools(url: string): Tools {
     db: (text, values = []) => sql.query(text, values),
     auth: askAuth,
     pages: {
+      get: (key) => env.PAGES.get(key),
       put: (key, value) => env.PAGES.put(key, value),
       list: async (options) => {
         const found = await env.PAGES.list(options);
@@ -193,7 +194,8 @@ export default {
   },
 
   /** The timer in wrangler.jsonc. The second time each night is for when the first one failed. */
-  async scheduled() {
-    if (database) await nightly(makeTools(database));
+  /** Every 5 minutes. */
+  async scheduled({ scheduledTime }) {
+    if (database) await tick(makeTools(database), new Date(scheduledTime));
   },
 } satisfies ExportedHandler<Env>;

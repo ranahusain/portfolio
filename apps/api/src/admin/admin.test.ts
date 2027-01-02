@@ -9,6 +9,8 @@ import { createApp } from '../app';
 import { resumeFor } from '../resume';
 import { admin } from '.';
 import { nightly } from './backups';
+import { runDue } from './later';
+import { tick } from './timer';
 import type { AuthAnswer, Mail, Tools } from './tools';
 
 const folder = fileURLToPath(new URL('../../../../db/migrations/', import.meta.url).href);
@@ -65,6 +67,7 @@ const tools: Tools = {
     return { status: 200, code: '' };
   },
   pages: {
+    get: async (key) => kv.get(key) ?? null,
     put: async (key, value) =>
       void kv.set(key, typeof value === 'string' ? value : new TextDecoder().decode(value)),
     list: async ({ prefix }) => ({
@@ -918,5 +921,235 @@ describe('visitor numbers', () => {
     await from('/named-links', { name: 'x', path: '/' }).expect(401);
     const left = await from('/named-links/delete', { id: link.id }, { Cookie }).expect(200);
     expect(left.body).toEqual([]);
+  });
+});
+
+describe('later', () => {
+  const a = '00000000-0000-4000-8000-0000000000a1';
+  const b = '00000000-0000-4000-8000-0000000000b1';
+  const role = (id: string, title: string, revision = 0) => ({
+    id,
+    kind: 'role',
+    parent_id: null,
+    slug: null,
+    position: 1,
+    hidden: false,
+    data: { title },
+    note: '',
+    deleted: null,
+    revision,
+  });
+  const about = { code: 'abc', closed: false, searchable: true, paths: ['/'], listed: ['/'] };
+  const send = (version: string, html: string, more: { Cookie: string }) =>
+    request(app)
+      .put(`/api/admin/publish/${version}/page`)
+      .query({ path: '/', code: 'abc' })
+      .set({ Origin: site, ...more, 'Content-Type': 'text/html' })
+      .send(html)
+      .expect(200);
+  async function publish(ids: string[], more: { Cookie: string }) {
+    const changes = ids.map((id) => ({ id }));
+    const { body } = await from('/publish', { code: 'abc', changes, note: '' }, more).expect(200);
+    await send(body.version, 'now', more);
+    await from(`/publish/${body.version}/finish`, about, more).expect(200);
+  }
+  /** What the admin does in the browser. Gives the titles of each planned version. */
+  async function build(more: { Cookie: string }) {
+    const made: string[][] = [];
+    for (let after: string | null = null; ; ) {
+      const { body } = await from('/schedules/build', { code: 'abc', after }, more);
+      if (!body.at) return made;
+      if (body.version) {
+        made.push(body.content.rows.map((i: { data: { title: string } }) => i.data.title).sort());
+        await send(body.version, `plan ${made.length}`, more);
+        await from(`/schedules/${body.version}/ready`, about, more).expect(200);
+      }
+      after = body.at;
+    }
+  }
+  const plan = (id: string, minutes: number, more: { Cookie: string }) =>
+    from(
+      '/schedules',
+      { at: new Date(Date.now() + minutes * 60_000), changes: [{ id }] },
+      more,
+    ).expect(200);
+  const plans = async (more: { Cookie: string }) =>
+    (await request(app).get('/api/admin/content').set(more)).body.plans;
+  /** Moves everything closer, as if time passed. */
+  async function pass(minutes: number) {
+    await db.exec('reset role');
+    await db.exec(`update schedules set run_at = run_at - interval '${minutes} minutes';
+      update versions set run_at = run_at - interval '${minutes} minutes' where state = 'waiting'`);
+    await db.exec('set role portfolio_app');
+  }
+  const shown = () => {
+    const { build: code } = JSON.parse(kv.get('online/abc') ?? '{}');
+    return kv.get(`page/abc/${code}//`);
+  };
+  const online = async () =>
+    (await tools.db("select snapshot from versions where state = 'live'"))[0]?.snapshot.map(
+      (i: { data: { title: string } }) => i.data.title,
+    );
+
+  it('goes live by itself, as it was when you planned it', async () => {
+    const more = { Cookie: await cookie() };
+    await from('/save', { items: [role(a, 'One')] }, more).expect(200);
+    await plan(a, 60, more);
+    expect((await plans(more)).fine).toBe(false);
+    expect(await build(more)).toEqual([['One']]);
+    expect(await plans(more)).toMatchObject({ fine: true, list: [{ id: a }] });
+    await from('/save', { items: [role(a, 'Two', 1)] }, more).expect(200);
+
+    // Too early: the timer doesn't even wake the database.
+    const asked = tools.db;
+    tools.db = () => Promise.reject(new Error('not needed'));
+    await tick(tools, new Date('2027-01-02T12:00:00Z'));
+    tools.db = asked;
+    expect(shown()).toBeUndefined();
+
+    await pass(61);
+    await tick(tools, new Date(Date.now() + 61 * 60_000));
+    expect(shown()).toBe('plan 1');
+    expect(await online()).toEqual(['One']);
+    expect((await plans(more)).list).toEqual([]);
+    expect(kv.get('next')).toBe('');
+    const { body } = await request(app).get('/api/admin/content').set(more);
+    expect(body.items[0].data.title).toBe('Two');
+    expect(body.items[0].published.data.title).toBe('One');
+  });
+
+  it('never takes back what was published in between', async () => {
+    const more = { Cookie: await cookie() };
+    await from('/save', { items: [role(a, 'Later'), role(b, 'Now')] }, more).expect(200);
+    await plan(a, 60, more);
+    await build(more);
+    await publish([b], more);
+    expect((await plans(more)).fine).toBe(false);
+    // The admin was closed before it could make the pages again. You get an email, and no harm is done.
+    await pass(61);
+    expect(await runDue(tools)).toBe(0);
+    expect(await online()).toEqual(['Now']);
+    expect(mails).toHaveLength(1);
+    expect(kv.get('next')).toBe('');
+    // Opening the admin puts it right.
+    expect(await build(more)).toEqual([['Later', 'Now']]);
+    await from('/schedules/run', {}, more).expect(200);
+    expect((await online()).sort()).toEqual(['Later', 'Now']);
+    expect(shown()).toBe('plan 1');
+  });
+
+  it('two plans follow each other, and one can be taken back', async () => {
+    const more = { Cookie: await cookie() };
+    await from('/save', { items: [role(a, 'First'), role(b, 'Second')] }, more).expect(200);
+    await plan(b, 120, more);
+    await plan(a, 60, more);
+    expect(await build(more)).toEqual([['First'], ['First', 'Second']]);
+    await from('/schedules/drop', { ids: [a] }, more).expect(200);
+    expect((await plans(more)).fine).toBe(false);
+    expect(await build(more)).toEqual([['Second']]);
+    await plan(a, 60, more);
+    await build(more);
+    await pass(130);
+    expect(await runDue(tools)).toBe(2);
+    expect(shown()).toBe('plan 2');
+    expect((await online()).sort()).toEqual(['First', 'Second']);
+    // What is online already leaves nothing to do.
+    await from('/save', { items: [role(a, 'Third', 1)] }, more).expect(200);
+    await plan(a, 60, more);
+    await publish([a], more);
+    expect(await build(more)).toEqual([]);
+    expect((await plans(more)).list).toEqual([]);
+  });
+
+  it('finishes a switch that stopped halfway', async () => {
+    const more = { Cookie: await cookie() };
+    await from('/save', { items: [role(a, 'One')] }, more).expect(200);
+    await plan(a, 60, more);
+    await build(more);
+    await pass(61);
+    const { put } = tools.pages;
+    tools.pages.put = () => Promise.reject(new Error('no internet'));
+    await expect(runDue(tools)).rejects.toThrow('no internet');
+    tools.pages.put = put;
+    expect(shown()).toBeUndefined();
+    await runDue(tools);
+    expect(shown()).toBe('plan 1');
+  });
+
+  it('refuses a moment that has passed', async () => {
+    const more = { Cookie: await cookie() };
+    await from('/schedules', { at: '2020-01-01', changes: [{ id: a }] }, more).expect(400);
+    await from('/schedules', { at: 'x', changes: [{ id: a }] }, more).expect(400);
+  });
+});
+
+describe('the night', () => {
+  const night = (time: string) => tick(tools, new Date(`2027-01-02T${time}Z`));
+  const link = (address: string) => ({ url: '', link: { to: 'web', address } });
+  async function put(...addresses: string[]) {
+    await tools.db('delete from items');
+    for (const address of addresses) {
+      const data = { links: [link(address)] };
+      await tools.db(
+        `insert into items (kind, draft, published) values ('about', $1::jsonb,
+           jsonb_build_object('hidden', false, 'data', $1::jsonb))`,
+        [JSON.stringify(data)],
+      );
+    }
+  }
+  const nextNight = () =>
+    tools.db("update link_checks set checked_at = checked_at - interval '1 day'");
+
+  it('tells you once about a link that fails two nights', async () => {
+    await put('https://a.com/404', 'https://b.com/200', `${site}/own`);
+    await night('22:30:00');
+    expect(mails).toEqual([]);
+    expect(await count('link_checks')).toBe(2);
+    await nextNight();
+    await night('22:30:00');
+    await night('22:35:00');
+    expect(mails.map((m) => m.text)).toEqual([expect.stringContaining('https://a.com/404')]);
+    expect(mails[0]?.text).not.toContain('b.com');
+    await nextNight();
+    await night('22:30:00');
+    expect(mails).toHaveLength(1);
+    await put('https://b.com/200');
+    await night('22:30:00');
+    expect(await count('link_checks')).toBe(1);
+  });
+
+  it('makes a backup, and writes when that failed twice', async () => {
+    storageDown = true;
+    await night('22:15:00');
+    expect(mails).toEqual([]);
+    await night('02:15:00');
+    expect(mails).toHaveLength(1);
+    await tools.db('update admin_account set prefs = \'{"mailBackup": false}\'');
+    await night('02:15:00');
+    expect(mails).toHaveLength(1);
+    storageDown = false;
+    await night('22:15:00');
+    expect((await tools.db("select state from backups where state = 'done'")).length).toBe(1);
+  });
+});
+
+describe('choices and devices', () => {
+  it('keeps your choices for every device', async () => {
+    const more = { Cookie: await cookie() };
+    await from('/save', { prefs: { mailLink: false, template: 'x' } }, more).expect(200);
+    await from('/save', { prefs: { template: null } }, more).expect(200);
+    const { body } = await request(app).get('/api/admin/content').set(more);
+    expect(body.prefs).toEqual({ mailLink: false });
+    await from('/save', { prefs: { a: { b: 1 } } }, more).expect(400);
+  });
+
+  it('writes about a sign-in on a device it does not know', async () => {
+    await cookie();
+    await cookie();
+    await Promise.all(waiting);
+    expect(mails).toEqual([]);
+    await cookie({ 'User-Agent': 'Mozilla/5.0 (iPhone) Safari' });
+    await Promise.all(waiting);
+    expect(mails.map((m) => m.text)).toEqual([expect.stringContaining('iPhone, Safari')]);
   });
 });

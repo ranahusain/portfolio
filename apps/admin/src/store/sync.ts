@@ -33,6 +33,10 @@ export type Content = {
   messages: { list: ServerMessage[]; months: number | null };
   link: { code: string; until: string } | null;
   backups: Backup[];
+  /** What goes live later. fine: every planned version has pages that are still good. */
+  plans: { fine: boolean; list: { id: string; at: string; made: string }[] };
+  links: { address: string; found: string; at: string }[];
+  prefs: State['prefs'] | null;
 };
 
 const iso = (time: string) => new Date(time).toISOString();
