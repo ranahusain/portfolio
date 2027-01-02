@@ -36,6 +36,7 @@ export type Trashed = {
   items?: Item[];
   message?: Message;
   media?: Media;
+  resume?: Resume;
 };
 export type Version = {
   id: string;
@@ -49,7 +50,19 @@ export type Version = {
   /** Read when you open it. */
   items?: Item[];
 };
-export type Resume = { id: string; name: string; file: string; added: string; pages: string };
+export type Resume = {
+  id: string;
+  name: string;
+  /** The name that visitors get. */
+  fileName: string;
+  bytes: number;
+  pages: number | null;
+  /** Every download button gives this one. */
+  main: boolean;
+  added: string;
+  deleted: string | null;
+  link: { code: string; on: boolean; opened: number } | null;
+};
 export type Backup = { id: string; when: string; items: Item[] };
 
 /** Everything the screens work with. */

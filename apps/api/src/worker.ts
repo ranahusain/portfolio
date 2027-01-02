@@ -4,6 +4,7 @@ import { neon } from '@neondatabase/serverless';
 import type { AuthAnswer, Tools } from './admin/tools';
 import { createApp } from './app';
 import { publicPage, safety, soon } from './pages';
+import { resumeFor } from './resume';
 import { readSite } from './site';
 import { neonStorage } from './storage';
 
@@ -110,23 +111,6 @@ async function photo(path: string, storage: string) {
   });
 }
 
-/** The main resume, from the same bucket. Its name for the visitor is the last part of the address. */
-async function resume(path: string, storage: string, open: boolean) {
-  if (!storage || !/^\/resume\/[a-f0-9]{10}\/[a-z0-9-]+\.pdf$/.test(path)) return notFound();
-  const found = await fetch(`${storage}/media${path}`);
-  if (!found.ok) return notFound();
-  return new Response(found.body, {
-    headers: {
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': open ? 'inline' : 'attachment',
-      // Short, because a resume that was replaced should disappear soon.
-      'Cache-Control': 'public, max-age=300',
-      'X-Robots-Tag': 'noindex',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  });
-}
-
 /** Files in dist/ are served before this runs, except for the homepage. Everything else gets here. */
 export default {
   async fetch(request, env, ctx) {
@@ -141,8 +125,14 @@ export default {
       return api.fetch(new Request(request, { headers }), env, ctx);
     }
     if (pathname.startsWith('/photos/')) return photo(pathname.slice(8), env.STORAGE_URL);
-    if (pathname.startsWith('/resume/'))
-      return resume(pathname, env.STORAGE_URL, url.search === '?open');
+    if (database && /^\/(resume|r)\//.test(pathname)) {
+      const file = await resumeFor(request, makeTools(database)).catch((error) => {
+        console.error('The resume could not be read', error);
+        return new Response('Please try again in a minute.', { status: 503, headers: plain });
+      });
+      if (file) return file;
+    }
+    if (pathname.startsWith('/resume/')) return notFound();
 
     const live = env.APP_VERSION === 'live';
     // The admin is one app. Its own addresses all open the same page.

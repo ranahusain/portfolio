@@ -48,6 +48,7 @@ const known: Record<string, number> = {
   address_taken: 409,
   build_not_found: 409,
   version_not_found: 404,
+  resume_not_found: 404,
 };
 export function failed(error: unknown, _req: Request, res: Response, _next: NextFunction) {
   const e = error as { status?: number; message?: string; code?: string };

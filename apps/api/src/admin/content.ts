@@ -2,6 +2,7 @@ import { type Kind, schemas } from '@portfolio/content';
 import type { Router } from 'express';
 import { json } from 'express';
 import { removeFiles } from './files';
+import { resumeList } from './resumes';
 import { Refused, type Tools } from './tools';
 
 /** One picture or file, as the admin gets it. */
@@ -22,8 +23,7 @@ const everything = `select json_build_object(
        jsonb_array_length(v.changes) as count
      from versions v left join versions r on r.id = v.restored_from
      where v.number is not null order by v.number desc limit 100) v),
-  'resume', (select json_build_object('id', id, 'name', name, 'file', file_name, 'path', path,
-     'added', created_at) from resumes where is_main and deleted_at is null),
+  'resumes', ${resumeList},
   'link', (select json_build_object('code', code, 'until', expires_at) from preview_links
      where off_at is null and expires_at > now() order by created_at desc limit 1)
 )::text as body`;

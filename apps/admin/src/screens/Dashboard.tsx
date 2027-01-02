@@ -25,7 +25,7 @@ import {
   whatOf,
 } from '../store/names.ts';
 import { visitors } from '../store/numbers.ts';
-import { itemsOf, useChanges, useStore } from '../store/store.ts';
+import { hasResume, itemsOf, useChanges, useStore } from '../store/store.ts';
 import type { State } from '../store/types.ts';
 import { PlaceLink, QuickAdd, Screen, useSheets, useUnread } from '../ui/Layout.tsx';
 
@@ -61,7 +61,7 @@ export function todoOf({ draft, media, resumes }: State): Todo[] {
       undated ? pathOf(undated as never) : '/experience',
       !undated,
     ),
-    line('Upload your resume', 'Resume', '/resume', resumes.length > 0),
+    line('Upload your resume', 'Resume', '/resume', hasResume({ resumes })),
     line(
       silent.length
         ? `${count(silent.length, 'photo')} ${silent.length === 1 ? 'has' : 'have'} no description`

@@ -22,6 +22,7 @@ import {
   Archive,
   CircleCheck,
   Download,
+  FileText,
   Image,
   LoaderCircle,
   Mail,
@@ -58,7 +59,13 @@ const deletedText = (when: string) => {
   return today ? 'today' : ago === 'Yesterday' ? 'yesterday' : ago;
 };
 const iconOf = (t: Trashed) =>
-  t.message ? Mail : t.media ? Image : placeOf(t.items?.[0]?.kind ?? 'page').icon;
+  t.message
+    ? Mail
+    : t.resume
+      ? FileText
+      : t.media
+        ? Image
+        : placeOf(t.items?.[0]?.kind ?? 'page').icon;
 
 const shows = {
   all: () => true,
@@ -86,9 +93,11 @@ function InTrash() {
       ? 'Messages'
       : t.media
         ? 'Media'
-        : first
-          ? placeOf(first.kind).name
-          : '';
+        : t.resume
+          ? 'Resume, with its private link'
+          : first
+            ? placeOf(first.kind).name
+            : '';
     toast({
       text: `“${t.name}” is back in ${place}${first ? ', as a draft' : ''}.`,
       icon: Undo2,
@@ -99,9 +108,11 @@ function InTrash() {
             ? `/messages/${t.message.id}`
             : t.media
               ? `/media?file=${t.media.id}`
-              : first
-                ? pathOf(first)
-                : '/',
+              : t.resume
+                ? '/resume'
+                : first
+                  ? pathOf(first)
+                  : '/',
         ),
     });
   };

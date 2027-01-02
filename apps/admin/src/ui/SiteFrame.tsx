@@ -20,7 +20,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { isDark, mix, onForest, onPollen } from '../store/contrast.ts';
-import { useStore } from '../store/store.ts';
+import { hasResume, useStore } from '../store/store.ts';
 import type { Item, Media } from '../store/types.ts';
 import css from './site.css?inline';
 
@@ -237,8 +237,8 @@ export function SiteFrame({
   const [tall, setTall] = useState(0);
   const items = shown.items ?? (shown.live ? store.live : store.draft);
   const site = useMemo(
-    () => siteOf(items, store.media, store.resumes.length > 0),
-    [items, store.media, store.resumes.length],
+    () => siteOf(items, store.media, hasResume(store)),
+    [items, store.media, store.resumes],
   );
   const theme = useMemo(() => {
     const all = items.filter((i) => i.kind === 'theme') as Item<'theme'>[];

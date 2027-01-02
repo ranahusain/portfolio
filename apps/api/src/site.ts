@@ -14,17 +14,17 @@ export async function readSite(databaseUrl: string | undefined, code?: string) {
           from items where deleted_at is null`,
       sql`select id, description, width, height, focus_x, focus_y, path, sizes
           from media where deleted_at is null and state = 'ready' and mime like 'image/%'`,
-      sql`select path from resumes where is_main and deleted_at is null`,
+      sql`select '/resume/' || lower(file_name) as address from resumes where is_main and deleted_at is null`,
       sql`select id from preview_links
           where code = ${code ?? ''} and off_at is null and expires_at > now()`,
     ],
     { readOnly: true },
   );
   if (code !== undefined && !links?.length) return null;
-  const main = resumes?.[0] as { path: string } | undefined;
+  const main = resumes?.[0] as { address: string } | undefined;
   return buildSite(items as Row[], media as MediaRow[], {
     photos: '/photos/',
-    resume: main ? `/${main.path}` : null,
+    resume: main?.address ?? null,
     form: false,
   });
 }

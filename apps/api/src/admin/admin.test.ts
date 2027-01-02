@@ -6,6 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 import request from 'supertest';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app';
+import { resumeFor } from '../resume';
 import { admin } from '.';
 import type { AuthAnswer, Tools } from './tools';
 
@@ -27,6 +28,8 @@ const tools: Tools = {
   storage: {
     link: async (bucket, path, type, bytes) => `${bucket}/${path}|${type}|${bytes}`,
     size: async (bucket, path) => stored.get(`${bucket}/${path}`) ?? null,
+    read: async (bucket, path) =>
+      stored.has(`${bucket}/${path}`) ? new Response(`%PDF-${path}`) : null,
     remove: async (bucket, path) => {
       stored.delete(`${bucket}/${path}`);
       removed.push(`${bucket}/${path}`);
@@ -456,5 +459,118 @@ describe('uploading', () => {
     expect(stored.size).toBe(3);
     expect((await tools.db('select state from jobs')).map((j) => j.state)).toEqual(['done']);
     expect((await mediaNow(Cookie)).map((m: { id: string }) => m.id)).toEqual([other.id]);
+  });
+});
+
+describe('resumes', () => {
+  const add = async (Cookie: string, name: string, more = {}) => {
+    const { body } = await from('/resumes/upload', { bytes: 900 }, { Cookie }).expect(200);
+    stored.set(`resumes/${body.path}`, 900);
+    const sent = { path: body.path, name, fileName: 'Me-Resume.pdf', pages: 1, ...more };
+    return { sent, ...(await from('/resumes', sent, { Cookie }).expect(200)).body };
+  };
+  const visit = async (path: string, headers: Record<string, string> = {}) => {
+    const res = await resumeFor(
+      new Request(site + path, { headers: { 'User-Agent': 'Mozilla/5.0', ...headers } }),
+      tools,
+    );
+    await Promise.all(waiting);
+    return res;
+  };
+  type Row = { id: string; name: string; main: boolean; link: { code: string; opened: number } };
+  const named = (list: Row[], name: string) => list.find((r) => r.name === name) as Row;
+
+  it('the first one is the main download, and the next ones only have a private link', async () => {
+    const Cookie = await cookie();
+    expect(await visit('/resume/me-resume.pdf')).toBeNull();
+    const first = await add(Cookie, 'Main');
+    const { list } = await add(Cookie, 'Internship');
+    expect(list.map((r: Row) => [r.name, r.main])).toEqual([
+      ['Main', true],
+      ['Internship', false],
+    ]);
+    const res = await visit('/resume/any/old-address.pdf');
+    expect(await res?.text()).toBe(`%PDF-${first.sent.path}`);
+    expect(res?.headers.get('Content-Disposition')).toBe('attachment; filename="Me-Resume.pdf"');
+    const { code } = named(list, 'Internship').link;
+    expect(code).toMatch(/^internship-[\w-]{20}$/);
+    const other = await visit(`/r/${code}`);
+    expect(await other?.text()).not.toBe(`%PDF-${first.sent.path}`);
+    expect(other?.headers.get('X-Robots-Tag')).toBe('noindex');
+  });
+
+  it('a private link stops when it is off, renewed, or its resume is in the trash', async () => {
+    const Cookie = await cookie();
+    await add(Cookie, 'Main');
+    const { id, list } = await add(Cookie, 'Job');
+    const link = `/r/${named(list, 'Job').link.code}`;
+    const change = (path: string, body: object) =>
+      from(`/resumes/${id}${path}`, body, { Cookie }).expect(200);
+    await change('/link', { on: false });
+    expect(await visit(link)).toBeNull();
+    await change('/link', { on: true });
+    expect(await visit(link)).not.toBeNull();
+    await change('', { deleted: true });
+    expect(await visit(link)).toBeNull();
+    await change('', { deleted: false });
+    expect(await visit(link)).not.toBeNull();
+    const fresh = await change('/link', { fresh: true });
+    expect(await visit(link)).toBeNull();
+    expect(await visit(`/r/${named(fresh.body.list, 'Job').link.code}`)).not.toBeNull();
+  });
+
+  it('counts downloads by people, and nothing else', async () => {
+    const Cookie = await cookie();
+    await add(Cookie, 'Main');
+    const { list } = await add(Cookie, 'Job');
+    await visit('/resume/r.pdf');
+    await visit('/resume/r.pdf');
+    await visit('/resume/r.pdf?open');
+    await visit('/resume/r.pdf', { Cookie });
+    await visit('/resume/r.pdf', { 'User-Agent': 'Googlebot/2.1' });
+    await visit(`/r/${named(list, 'Job').link.code}`);
+    const { body } = await request(app).get('/api/admin/content').set({ Cookie }).expect(200);
+    expect(body.resumes.month).toBe(2);
+    expect(named(body.resumes.list, 'Job').link.opened).toBe(1);
+  });
+
+  it('a replacement takes the place, and undo gives it back', async () => {
+    const Cookie = await cookie();
+    const old = await add(Cookie, 'Main');
+    const next = await add(Cookie, 'Main', { instead: old.id });
+    expect(await (await visit('/resume/r.pdf'))?.text()).toBe(`%PDF-${next.sent.path}`);
+    await from(`/resumes/${old.id}/instead`, { old: next.id }, { Cookie }).expect(200);
+    expect(await (await visit('/resume/r.pdf'))?.text()).toBe(`%PDF-${old.sent.path}`);
+  });
+
+  it('can change the main one and its file name, and be without one', async () => {
+    const Cookie = await cookie();
+    const first = await add(Cookie, 'Main');
+    const second = await add(Cookie, 'New');
+    const change = (id: string, body: object) => from(`/resumes/${id}`, body, { Cookie });
+    await change(second.id, { main: true, fileName: 'New-Name.pdf' }).expect(200);
+    const res = await visit('/resume/r.pdf');
+    expect(await res?.text()).toBe(`%PDF-${second.sent.path}`);
+    expect(res?.headers.get('Content-Disposition')).toContain('"New-Name.pdf"');
+    await change(second.id, { deleted: true }).expect(200);
+    expect(await visit('/resume/r.pdf')).toBeNull();
+    await change(first.id, { fileName: 'a"b.pdf' }).expect(400);
+    await change('nothing', { main: true }).expect(404);
+  });
+
+  it('adds a file once, only when it arrived, and removes it for good', async () => {
+    const Cookie = await cookie();
+    const { sent, id } = await add(Cookie, 'Main');
+    await from('/resumes', sent, { Cookie }).expect(200);
+    expect(await count('resumes')).toBe(1);
+    const { body } = await from('/resumes/upload', { bytes: 900 }, { Cookie }).expect(200);
+    const lost = { ...sent, path: body.path };
+    expect((await from('/resumes', lost, { Cookie }).expect(409)).body.error).toBe('not_arrived');
+    await from('/resumes/upload', { bytes: 11 * 1024 * 1024 }, { Cookie }).expect(400);
+    await from(`/resumes/${id}`, { deleted: true }, { Cookie }).expect(200);
+    await from('/forget-files', { ids: [id] }, { Cookie }).expect(200);
+    await Promise.all(waiting);
+    expect(removed).toEqual([`resumes/${sent.path}`]);
+    expect(await count('resumes')).toBe(0);
   });
 });

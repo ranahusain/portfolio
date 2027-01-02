@@ -1,7 +1,7 @@
 import { schemas } from '@portfolio/content';
 import { nameFor } from './names.ts';
 import { same } from './paths.ts';
-import type { Item, Media, State, Trashed, Version } from './types.ts';
+import type { Item, Media, Resume, State, Trashed, Version } from './types.ts';
 
 /** How the admin's state and the rows of the database become each other. No internet in here. */
 
@@ -22,12 +22,14 @@ export type ServerItem = Saved & {
   published: true | Item | null;
 };
 export type ServerFile = Omit<Media, 'type'> & { mime: string; deleted: string | null };
+/** All versions, also the ones in the trash, and the downloads of this month. */
+export type ServerResumes = { list: Resume[]; month: number };
 export type Content = {
   items: ServerItem[];
   media: ServerFile[];
   moved: State['moved'];
   versions: Version[];
-  resume: { id: string; name: string; file: string; path: string; added: string } | null;
+  resumes: ServerResumes;
   link: { code: string; until: string } | null;
 };
 

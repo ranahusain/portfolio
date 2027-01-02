@@ -36,10 +36,7 @@ async function run<T>(
   }
 }
 
-export type Own = Pick<
-  State,
-  'prefs' | 'messages' | 'trash' | 'schedule' | 'backups' | 'resumes' | 'media'
->;
+export type Own = Pick<State, 'prefs' | 'messages' | 'trash' | 'schedule' | 'backups' | 'media'>;
 export const readOwn = () => run<Own | undefined>('own', 'readonly', (s) => s.get('now'));
 export const keepOwn = (own: Own) => run('own', 'readwrite', (s) => s.put(own, 'now'));
 

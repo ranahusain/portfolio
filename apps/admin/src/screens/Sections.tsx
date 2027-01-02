@@ -39,6 +39,7 @@ import {
   add,
   find,
   getState,
+  hasResume,
   itemsOf,
   order,
   redo,
@@ -98,7 +99,7 @@ function Settings({ item, onGone }: { item: Sect; onGone: () => void }) {
   const project =
     data.type === 'project' ? (find(draft, data.project.item) as Item<'project'>) : undefined;
   const text = editText(item);
-  const drawn = siteOf(draft, media, resumes.length > 0).pages.some((p) =>
+  const drawn = siteOf(draft, media, hasResume({ resumes })).pages.some((p) =>
     p.sections.some((s) => s.key === item.id),
   );
   const choices = layoutsOf(data.type);

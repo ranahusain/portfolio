@@ -1,4 +1,5 @@
 import type { Router } from 'express';
+import { bucketOf } from '../resume';
 import { file } from './content';
 import { Refused, type Tools } from './tools';
 
@@ -130,25 +131,22 @@ export function files(router: Router, { db, storage, later }: Tools) {
 export async function removeFiles({ db, storage }: Tools) {
   if (!storage) return;
   const jobs = await db(
-    `select id, payload from jobs where kind = 'delete-files' and state = 'waiting'
+    `select id, payload from jobs where kind = 'delete-files' and state = 'waiting' and run_at <= now()
      order by run_at limit 3`,
   );
   for (const { id, payload } of jobs) {
-    // Resumes are not uploaded here yet, so their files wait for their own step.
-    if (payload.resumes?.length) continue;
     const gone = [
       ...(payload.media ?? []).map((path: string) => ['media', path] as const),
       ...(payload.originals ?? []).map((path: string) => ['originals', path] as const),
+      ...(payload.resumes ?? []).map((path: string) => [bucketOf(path), path] as const),
     ];
     // Cloudflare allows 50 calls for each request.
     const now = [...new Map(gone.map((g) => [g.join('/'), g])).values()].slice(0, 14);
     await Promise.all(now.map(([bucket, path]) => storage.remove(bucket, path)));
-    const left = (bucket: string) =>
-      (payload[bucket] ?? []).filter(
-        (path: string) => !now.some(([b, p]) => b === bucket && p === path),
-      );
-    const rest = { media: left('media'), originals: left('originals') };
-    if (rest.media.length + rest.originals.length) {
+    const left = (list: string) =>
+      (payload[list] ?? []).filter((path: string) => !now.some(([, p]) => p === path));
+    const rest = { media: left('media'), originals: left('originals'), resumes: left('resumes') };
+    if (rest.media.length + rest.originals.length + rest.resumes.length) {
       await db('update jobs set payload = $2, tries = tries + 1 where id = $1', [
         id,
         JSON.stringify(rest),

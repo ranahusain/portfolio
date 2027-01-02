@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { type Router, raw } from 'express';
 import type { Online } from '../pages';
+import { mainAddress } from '../resume';
 import { deviceOf } from './door';
 import { Refused, type Tools } from './tools';
 
@@ -10,7 +11,7 @@ const parts = (version: string) => `json_build_object(
   'media', (select coalesce(json_agg(m), '[]') from (
      select id, description, width, height, focus_x, focus_y, path, sizes from media
      where state = 'ready' and mime like 'image/%' and ${version}.snapshot::text like '%' || id || '%') m),
-  'resume', (select '/' || path from resumes where is_main and deleted_at is null),
+  'resume', ${mainAddress},
   'redirects', (select coalesce(json_object_agg(from_path, to_path), '{}') from redirects))`;
 const started = `json_build_object('version', v.id::text, 'content', ${parts('v')})::text as body`;
 const build = (at: string | Date) => new Date(at).getTime().toString(36);
@@ -26,6 +27,15 @@ export function publishing(router: Router, tools: Tools) {
     sameCode(req.body?.code);
     const [row] = await db(`select ${started} from publish_these($1::jsonb, $2) v`, [
       JSON.stringify(req.body.changes),
+      String(req.body.note ?? '').slice(0, 200),
+    ]);
+    res.type('json').send(row.body);
+  });
+
+  /** The same content, with the resume buttons as they should be now. */
+  router.post('/publish-again', async (req, res) => {
+    sameCode(req.body?.code);
+    const [row] = await db(`select ${started} from publish_again($1) v`, [
       String(req.body.note ?? '').slice(0, 200),
     ]);
     res.type('json').send(row.body);

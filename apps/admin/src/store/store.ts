@@ -27,6 +27,7 @@ import {
   type Content as ServerContent,
   type ServerFile,
   type ServerItem,
+  type ServerResumes,
   type Waiting,
   waitingIn,
 } from './sync.ts';
@@ -46,6 +47,8 @@ type Extra = {
   publishFailed: string;
   /** The private preview link, when it is on. */
   link: ServerContent['link'];
+  /** How often visitors downloaded the main resume this month. */
+  resumeMonth: number;
   canUndo: boolean;
   canRedo: boolean;
 };
@@ -74,6 +77,7 @@ let extra: Extra = {
   publishing: null,
   publishFailed: '',
   link: null,
+  resumeMonth: 0,
   canUndo: false,
   canRedo: false,
 };
@@ -105,6 +109,8 @@ export const getState = () => whole;
 let known = new Map<string, Known>();
 let knownFiles = new Map<string, FileEdit>();
 let knownMoved: State['moved'] = [];
+/** Resumes that are in the trash on the server. */
+let knownBin: string[] = [];
 /** Just uploaded. An answer that was already on its way may not know these yet. */
 const justAdded = new Map<string, ServerFile>();
 
@@ -123,10 +129,9 @@ let keptOwn: Own | null = null;
 const ownOf = (s: State): Own => ({
   prefs: s.prefs,
   messages: s.messages,
-  trash: s.trash.filter((t) => !t.items && !(t.media && knownFiles.has(t.media.id))),
+  trash: s.trash.filter((t) => !t.items && !t.resume && !(t.media && knownFiles.has(t.media.id))),
   schedule: s.schedule,
   backups: s.backups,
-  resumes: s.resumes.filter((r) => s.media.some((m) => m.id === r.file && onlyHere(m))),
   media: s.media.filter(onlyHere),
 });
 const waiting = () => waitingIn(rowsOf(state), known);
@@ -165,7 +170,11 @@ async function save() {
     ([id, f]) => knownFiles.has(id) && !same(f, knownFiles.get(id)),
   );
   const here = filesOf(state);
-  const goneFiles = [...knownFiles.keys()].filter((id) => !here.has(id));
+  const bin = new Set(state.trash.map((t) => t.resume?.id));
+  const goneFiles = [
+    ...[...knownFiles.keys()].filter((id) => !here.has(id)),
+    ...knownBin.filter((id) => !bin.has(id)),
+  ];
   const { moved } = state;
   const newMoved = !same(moved, knownMoved);
   if (!list.length && !files.length && !goneFiles.length && !newMoved) {
@@ -180,6 +189,7 @@ async function save() {
         knownFiles.delete(id);
         justAdded.delete(id);
       }
+      knownBin = knownBin.filter((id) => !goneFiles.includes(id));
     }
     const said = await ask<{ saved: Record<string, number>; conflicts: ServerItem[] }>('/save', {
       items: list.flatMap((w) => (w.row ? [{ ...w.row, revision: w.revision }] : [])),
@@ -359,6 +369,50 @@ export function addFile(file: ServerFile): Media {
   return media;
 }
 
+/* Resumes ----------------------------------------------------------------- */
+
+function readResumes({ list }: ServerResumes) {
+  const gone = list.filter((r) => r.deleted);
+  knownBin = gone.map((r) => r.id);
+  return {
+    list: list.filter((r) => !r.deleted),
+    trash: gone.map(
+      (r): Trashed => ({
+        id: r.id,
+        when: new Date(r.deleted ?? '').toISOString(),
+        name: r.name,
+        what: 'Resume',
+        resume: r,
+      }),
+    ),
+  };
+}
+export const hasResume = ({ resumes }: Pick<State, 'resumes'>) => resumes.some((r) => r.main);
+
+/**
+ * Changes something about the resumes. Visitors get it at once. Only when the first main resume
+ * comes, or the last one goes, the pages are made again: their buttons come or go with it.
+ * Gives false when that last part didn't work.
+ */
+export async function changeResumes(path: string, body: object): Promise<boolean> {
+  const had = hasResume(state);
+  const said = await ask<ServerResumes>(`/resumes${path}`, body);
+  const { list, trash } = readResumes(said);
+  state = {
+    ...state,
+    resumes: list,
+    trash: [...state.trash.filter((t) => !t.resume), ...trash].sort((a, b) =>
+      b.when.localeCompare(a.when),
+    ),
+  };
+  setExtra({ resumeMonth: said.month });
+  channel?.postMessage('saved');
+  const has = hasResume(state);
+  if (had === has || !state.versions.length) return true;
+  const note = has ? 'Resume buttons are back' : 'Resume buttons are gone';
+  return (await goOnline(1, () => ask('/publish-again', { code: __CODE__, note }))) > 0;
+}
+
 /* Starting ---------------------------------------------------------------- */
 
 export const today = () => new Date().toISOString();
@@ -409,28 +463,9 @@ function take(content: ServerContent, edits: Waiting[]) {
   }
 
   const files = content.media.map(readFile);
-  const { resume } = content;
   const own = ownOf(state);
   const media = files.filter((f) => !f.deleted).map((f) => f.media);
-  const resumes = [...own.resumes];
-  if (resume) {
-    const { id, name, added } = resume;
-    resumes.push({ id, name, file: id, added, pages: '' });
-    media.push({
-      id,
-      name: resume.file,
-      type: 'file',
-      description: '',
-      path: `/${resume.path}?open`,
-      width: 0,
-      height: 0,
-      focus_x: 0.5,
-      focus_y: 0.5,
-      sizes: [],
-      bytes: 0,
-      added,
-    });
-  }
+  const resumes = readResumes(content.resumes);
   const fileTrash = files
     .filter((f) => f.deleted)
     .map(({ media: m, deleted }) => ({
@@ -449,8 +484,8 @@ function take(content: ServerContent, edits: Waiting[]) {
     live,
     edited,
     media: [...media, ...own.media],
-    resumes,
-    trash: [...own.trash, ...fileTrash, ...parts.trash].sort((a, b) =>
+    resumes: resumes.list,
+    trash: [...own.trash, ...fileTrash, ...resumes.trash, ...parts.trash].sort((a, b) =>
       b.when.localeCompare(a.when),
     ),
     moved: same(state.moved, knownMoved) ? content.moved : state.moved,
@@ -477,7 +512,7 @@ function take(content: ServerContent, edits: Waiting[]) {
     future = [];
     extra = { ...extra, canUndo: false, canRedo: false };
   }
-  extra = { ...extra, link: content.link };
+  extra = { ...extra, link: content.link, resumeMonth: content.resumes.month };
   tell();
 }
 
@@ -693,6 +728,10 @@ export function remove(ids: string[], name: (item: Item) => { name: string; what
 export function restore(id: string) {
   const found = state.trash.find((t) => t.id === id);
   if (!found) return;
+  if (found.resume) {
+    changeResumes(`/${id}`, { deleted: false }).catch(() => setExtra({ saving: 'failed' }));
+    return;
+  }
   const trash = state.trash.filter((t) => t.id !== id);
   const items = found.items?.map((i) => (i.id === found.items?.[0]?.id ? fresh(i) : i)) ?? [];
   change({

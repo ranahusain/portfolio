@@ -1,5 +1,5 @@
 import { ask, nameOf } from '../store/api.ts';
-import { addFile, change, getState, newId, today } from '../store/store.ts';
+import { addFile } from '../store/store.ts';
 import type { ServerFile } from '../store/sync.ts';
 import type { Media } from '../store/types.ts';
 import { hasHidden } from './hidden.ts';
@@ -9,14 +9,6 @@ const largest = 50 * 1024 * 1024;
 const widths = [360, 640, 960, 1440, 1920];
 /** The longest side of the private copy. Phones can't draw much more than this. */
 const copySide = 4000;
-
-const asData = (blob: Blob) =>
-  new Promise<string>((done, fail) => {
-    const reader = new FileReader();
-    reader.onload = () => done(String(reader.result));
-    reader.onerror = () => fail(reader.error);
-    reader.readAsDataURL(blob);
-  });
 
 type Source = { image: CanvasImageSource; width: number; height: number; close: () => void };
 async function open(file: Blob): Promise<Source> {
@@ -137,6 +129,7 @@ const reasons: Record<string, string> = {
   signed_out: 'You are signed out. Sign in, then try again.',
   no_answer: 'The file is sent, but the website did not answer. Try again to finish.',
   not_arrived: 'The file didn’t arrive completely.',
+  bad_name: 'This name can’t be used. Use letters, numbers and dashes.',
   bad_file: 'The picture is too large, even after making it smaller.',
 };
 
@@ -228,30 +221,43 @@ export async function readFiles(files: File[], onStep?: (step: Step) => void) {
   return { made, problems };
 }
 
-/** Adds PDF files. They stay in this browser until resumes can be uploaded. */
-export async function readPdfs(files: File[]) {
-  const made: Media[] = [];
-  const problems: string[] = [];
-  for (const file of files) {
-    const problem = problemWith(file, ['application/pdf'], 'PDF');
-    if (problem) problems.push(problem);
-    else {
-      made.push({
-        id: newId(),
-        name: file.name,
-        type: 'file',
-        description: '',
-        path: await asData(file),
-        width: 0,
-        height: 0,
-        focus_x: 0.5,
-        focus_y: 0.5,
-        sizes: [],
-        bytes: file.size,
-        added: today(),
-      });
-    }
-  }
-  if (made.length) change({ media: [...getState().media, ...made] });
-  return { made, problems };
+/** Counts the pages, for most PDF files. */
+function pagesOf(text: string) {
+  const found = text.match(/\/Type\s*\/Page\b/g)?.length;
+  return found && found < 1000 ? found : null;
 }
+/** A name that works on every computer: letters, numbers and dashes. */
+export const pdfName = (name: string) => {
+  const words = name
+    .normalize('NFKD')
+    .replace(/\.pdf$/i, '')
+    .replace(/[^A-Za-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 70);
+  return `${words || 'Resume'}.pdf`;
+};
+
+/** Sends a PDF to the private storage. What it gives back can be added as a resume. */
+export async function uploadResume(file: File, onPart: (part: number) => void) {
+  if (file.type !== 'application/pdf') {
+    const word = /\.docx?$/i.test(file.name) ? 'a Word file' : 'not a PDF';
+    throw new Error(
+      `${file.name} is ${word}. Save it as a PDF first, so it looks the same on every computer.`,
+    );
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error(`${file.name} is larger than 10 MB. Save it again in a smaller size.`);
+  }
+  const text = await file.text();
+  if (!text.startsWith('%PDF-')) throw new Error(`${file.name} is not a real PDF file.`);
+  const { path, link } = await askAgain<{ path: string; link: string }>('/resumes/upload', {
+    bytes: file.size,
+  });
+  await sendAll([link], [file], onPart);
+  return { path, pages: pagesOf(text) };
+}
+/** What went wrong, as a sentence. */
+export const whyOf = (error: unknown) => {
+  const why = nameOf(error) === 'failed' ? (error as Error)?.message : nameOf(error);
+  return reasons[why] ?? (/ /.test(why) ? why : 'It didn’t work. Try again.');
+};

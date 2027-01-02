@@ -56,7 +56,7 @@ const sides = (m: File) => (m.width ? `${m.width} by ${m.height}` : 'PDF');
 const all = 'image/jpeg,image/png,image/webp,image/svg+xml';
 
 function usePlaces() {
-  const { draft, resumes } = useStore();
+  const { draft } = useStore();
   return (m: File) => [
     ...usesOfFile(draft, m.id).map((i) => ({
       key: i.id,
@@ -64,15 +64,12 @@ function usePlaces() {
       where: placeOf(i.kind).name,
       path: pathOf(i),
     })),
-    ...resumes
-      .filter((r) => r.file === m.id)
-      .map((r) => ({ key: r.id, text: r.name, where: 'Resume', path: '/resume' })),
   ];
 }
 
 /** Shows another file in every place that shows this one. */
 function replaceEverywhere(from: string, to: string) {
-  const { draft, resumes } = getState();
+  const { draft } = getState();
   const swap = (text: string) => text.replaceAll(`"media":"${from}"`, `"media":"${to}"`);
   change({
     draft: draft.map((i) => {
@@ -80,7 +77,6 @@ function replaceEverywhere(from: string, to: string) {
       const now = swap(old);
       return now === old ? i : { ...i, data: JSON.parse(now) };
     }),
-    resumes: resumes.map((r) => (r.file === from ? { ...r, file: to } : r)),
   });
 }
 
@@ -429,7 +425,6 @@ const filters = [
   ['all', 'All'],
   ['photo', 'Photos'],
   ['screenshot', 'Screenshots'],
-  ['file', 'Files'],
   ['unused', 'Not used'],
   ['silent', 'No description'],
 ] as const;
@@ -449,7 +444,6 @@ export function MediaScreen() {
     all: () => true,
     photo: (m) => m.type === 'photo',
     screenshot: (m) => m.type === 'screenshot',
-    file: (m) => m.type === 'file',
     unused: (m) => !placesOf(m).length,
     silent: (m) => m.type !== 'file' && !m.description,
   };

@@ -41,13 +41,15 @@ try {
     `select id, description, width, height, focus_x, focus_y, path, sizes
      from media where deleted_at is null and state = 'ready' and mime like 'image/%'`,
   );
-  const resume = await db.query('select path from resumes where is_main and deleted_at is null');
+  const resume = await db.query(
+    "select '/resume/' || lower(file_name) as address from resumes where is_main and deleted_at is null",
+  );
   const moved = await db.query('select from_path, to_path from redirects');
   const used = JSON.stringify(version.snapshot);
   const content = {
     rows: version.snapshot,
     media: media.rows.filter((m) => used.includes(m.id)),
-    resume: resume.rows[0] ? `/${resume.rows[0].path}` : null,
+    resume: resume.rows[0]?.address ?? null,
     redirects: Object.fromEntries(moved.rows.map((r) => [r.from_path, r.to_path])),
   };
 
