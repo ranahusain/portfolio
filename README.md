@@ -41,7 +41,7 @@ At `/admin/`. One account signs in with a username and password. Neon Auth keeps
 - History keeps every published version, and can bring one back.
 - A private link (`/p/...`) shows the draft for 7 days. It can be turned off.
 
-Not connected yet: resume uploads, messages, visitor numbers, schedules and backups. `/admin/all-screens` lists every screen and `/admin/parts` every part.
+Not connected yet: messages, visitor numbers, schedules and backups. `/admin/all-screens` lists every screen and `/admin/parts` every part.
 
 ## Versions
 
